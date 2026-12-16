@@ -4524,7 +4524,8 @@ bool
 importGltf(const ImportGltfOptions& options,
            tinygltf::Model& model,
            UsdData& usd,
-           const std::string& filename)
+           const std::string& filename,
+           std::unordered_map<int, int>* textureImages)
 {
     checkExtensions(model.extensionsUsed, model.extensionsRequired);
 
@@ -4589,6 +4590,9 @@ importGltf(const ImportGltfOptions& options,
     }
 
     usd.metadata.SetValueAtPath("filenames", VtValue(ctx.filenames));
+    if (textureImages) {
+        *textureImages = ctx.imageMap;
+    }
     return true;
 }
 }

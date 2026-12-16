@@ -43,6 +43,10 @@ TF_DEFINE_ENV_SETTING(USD_FILEFORMATS_WRITE_OPENPBR,
                       (bool)(USD_FILEFORMATS_DEFAULT_WRITE_OPENPBR),
                       "Write OpenPBR / MaterialX material networks by default");
 
+TF_DEFINE_ENV_SETTING(USD_FILEFORMATS_WRITE_GLTFPBR,
+                      false,
+                      "Write glTF materials as MaterialX gltf_pbr networks by default");
+
 TF_DEFINE_ENV_SETTING(USD_FILEFORMATS_NATIVE_OPENPBR_PROCESSING,
                       (bool)(USD_FILEFORMATS_DEFAULT_NATIVE_OPENPBR_PROCESSING),
                       "Enable native OpenPBR processing code paths");
@@ -66,6 +70,12 @@ bool
 isWriteAsmEnabled()
 {
     return PXR_NS::TfGetEnvSetting(PXR_NS::USD_FILEFORMATS_WRITE_ASM);
+}
+
+bool
+isWriteGltfPbrEnabled()
+{
+    return PXR_NS::TfGetEnvSetting(PXR_NS::USD_FILEFORMATS_WRITE_GLTFPBR);
 }
 
 void
