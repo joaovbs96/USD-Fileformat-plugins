@@ -40,6 +40,9 @@ struct ImportGltfContext
 
     // name uniqueness enforcer for image names
     UniqueNameEnforcer uniqueImageNameEnforcer;
+
+    // index of the material for primitives without a material, once it has been created
+    int defaultMaterial = -1;
 };
 
 } // end namespace adobe::usd

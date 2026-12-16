@@ -1662,6 +1662,36 @@ convertVolumeScatterToOpenPBRTransmission(ImportGltfContext& ctx,
     return convertScatterToOpenPBRTransmissionVolume(ctx, scatter, volume, outMaterial);
 }
 
+// Returns the index of the material for primitives without a material, creating it on first use.
+// The glTF spec defines it as an empty material: white, fully metallic and fully rough. It gets the
+// values that an empty material imports as.
+int
+importDefaultMaterial(ImportGltfContext& ctx)
+{
+    if (ctx.defaultMaterial < 0) {
+        if (isNativeOpenPbrProcessingEnabled()) {
+            auto [index, m] = ctx.usd->addOpenPbrMaterial();
+            m.displayName = "DefaultMaterial";
+            m.base_color.value = GfVec3f(1.0f);
+            m.base_metalness.value = 1.0f;
+            m.specular_roughness.value = 1.0f;
+            m.specular_ior.value = 1.5f;
+            m.geometry_opacity.value = 1.0f;
+            m.geometry_thin_walled.value = true;
+            ctx.defaultMaterial = index;
+        } else {
+            auto [index, m] = ctx.usd->addMaterial();
+            m.displayName = "DefaultMaterial";
+            m.diffuseColor.value = GfVec3f(1.0f);
+            m.metallic.value = 1.0f;
+            m.roughness.value = 1.0f;
+            m.opacity.value = 1.0f;
+            ctx.defaultMaterial = index;
+        }
+    }
+    return ctx.defaultMaterial;
+}
+
 bool
 importMaterials(ImportGltfContext& ctx)
 {
@@ -3222,26 +3252,29 @@ importMeshes(ImportGltfContext& ctx)
                 if (static_cast<int>(ctx.gltf->materials.size()) > primitive.material) {
                     mesh.material = primitive.material;
                     mesh.doubleSided = ctx.gltf->materials[primitive.material].doubleSided;
-
-                    // glTF multiplies the base color by COLOR_0, and the alpha by its alpha unless
-                    // the material is opaque
-                    const bool multiplyColor = !color.empty();
-                    const bool multiplyOpacity =
-                      !opacity.empty() &&
-                      ctx.gltf->materials[primitive.material].alphaMode != "OPAQUE";
-                    const size_t materialIndex = primitive.material;
-                    if (materialIndex < ctx.usd->openPbrMaterials.size()) {
-                        OpenPbrMaterial& m = ctx.usd->openPbrMaterials[materialIndex];
-                        m.multiplyDisplayColor |= multiplyColor;
-                        m.multiplyDisplayOpacity |= multiplyOpacity;
-                    } else if (materialIndex < ctx.usd->materials.size()) {
-                        Material& m = ctx.usd->materials[materialIndex];
-                        m.multiplyDisplayColor |= multiplyColor;
-                        m.multiplyDisplayOpacity |= multiplyOpacity;
-                    }
                 } else {
                     TF_WARN("Encountered GLTF primitive with an out of bounds material index %d\n",
                             primitive.material);
+                }
+            } else if (ctx.options->importMaterials) {
+                mesh.material = importDefaultMaterial(ctx);
+            }
+            if (mesh.material >= 0) {
+                // glTF multiplies the base color by COLOR_0, and the alpha by its alpha unless the
+                // material is opaque. The default material is opaque.
+                const bool multiplyColor = !color.empty();
+                const bool multiplyOpacity =
+                  !opacity.empty() && primitive.material >= 0 &&
+                  ctx.gltf->materials[primitive.material].alphaMode != "OPAQUE";
+                const size_t materialIndex = mesh.material;
+                if (materialIndex < ctx.usd->openPbrMaterials.size()) {
+                    OpenPbrMaterial& m = ctx.usd->openPbrMaterials[materialIndex];
+                    m.multiplyDisplayColor |= multiplyColor;
+                    m.multiplyDisplayOpacity |= multiplyOpacity;
+                } else if (materialIndex < ctx.usd->materials.size()) {
+                    Material& m = ctx.usd->materials[materialIndex];
+                    m.multiplyDisplayColor |= multiplyColor;
+                    m.multiplyDisplayOpacity |= multiplyOpacity;
                 }
             }
         }

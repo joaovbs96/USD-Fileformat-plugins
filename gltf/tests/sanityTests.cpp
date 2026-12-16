@@ -442,6 +442,81 @@ TEST(GlTFSanityTests, ImportVertexColorMultipliesMaterial)
     }
 }
 
+// Primitives without a material use the glTF default material, which is the same as an empty
+// material. It doesn't take the name of a glTF material, and it uses COLOR_0 when present.
+TEST(GlTFSanityTests, ImportDefaultMaterial)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const float data[] = { 0, 0, 0, 1,    0, 0, 0, 1,    0,               // POSITION
+                           1, 0, 0, 0.5f, 0, 1, 0, 0.5f, 0, 0, 1, 0.5f }; // COLOR_0
+    writeFile(tmp.path / "default_material.bin",
+              std::string(reinterpret_cast<const char*>(data), sizeof(data)));
+    writeFile(tmp.path / "default_material.gltf", R"({
+        "asset": { "version": "2.0" },
+        "buffers": [ { "uri": "default_material.bin", "byteLength": 84 } ],
+        "bufferViews": [ { "buffer": 0, "byteLength": 36 },
+                         { "buffer": 0, "byteOffset": 36, "byteLength": 48 } ],
+        "accessors": [ { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                         "min": [ 0, 0, 0 ], "max": [ 1, 1, 0 ] },
+                       { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC4" } ],
+        "materials": [ { "name": "DefaultMaterial" } ],
+        "meshes": [ { "primitives": [
+            { "attributes": { "POSITION": 0, "COLOR_0": 1 }, "material": 0 },
+            { "attributes": { "POSITION": 0, "COLOR_0": 1 } },
+            { "attributes": { "POSITION": 0 } } ] } ],
+        "nodes": [ { "mesh": 0 } ],
+        "scenes": [ { "nodes": [ 0 ] } ],
+        "scene": 0
+    })");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "default_material.gltf").string());
+    ASSERT_TRUE(stage);
+
+    std::map<SdfPath, int> bindings;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        if (prim.IsA<UsdGeomMesh>()) {
+            bindings[UsdShadeMaterialBindingAPI(prim).ComputeBoundMaterial().GetPath()]++;
+        }
+    }
+    ASSERT_EQ(bindings.size(), 2u);
+    SdfPath explicitPath, defaultPath;
+    for (const auto& [path, count] : bindings) {
+        (count == 1 ? explicitPath : defaultPath) = path;
+    }
+    ASSERT_FALSE(explicitPath.IsEmpty());
+    ASSERT_FALSE(defaultPath.IsEmpty());
+    EXPECT_EQ(explicitPath.GetName(), "DefaultMaterial");
+    EXPECT_EQ(explicitPath.GetParentPath(), defaultPath.GetParentPath());
+
+    UsdPrim explicitSurface = getOpenPbrSurfacePrim(stage, explicitPath.GetString());
+    UsdPrim defaultSurface = getOpenPbrSurfacePrim(stage, defaultPath.GetString());
+    if (!explicitSurface || !defaultSurface) {
+        GTEST_SKIP() << "OpenPBR surface shader not present (non-OpenPBR mode?)";
+    }
+    std::vector<UsdShadeInput> inputs = UsdShadeShader(explicitSurface).GetInputs();
+    EXPECT_EQ(inputs.size(), UsdShadeShader(defaultSurface).GetInputs().size());
+    for (const UsdShadeInput& input : inputs) {
+        const std::string name = input.GetBaseName().GetString();
+        SCOPED_TRACE(name);
+        VtValue explicitValue, defaultValue;
+        EXPECT_EQ(getShaderInput(explicitSurface, name.c_str(), &explicitValue),
+                  getShaderInput(defaultSurface, name.c_str(), &defaultValue));
+        EXPECT_EQ(explicitValue, defaultValue);
+    }
+
+    // Both base colors are a white factor multiplied by displayColor
+    for (const UsdPrim& surface : { explicitSurface, defaultSurface }) {
+        UsdShadeInput baseColor = UsdShadeShader(surface).GetInput(TfToken("base_color"));
+        ASSERT_TRUE(baseColor);
+        UsdShadeSourceInfoVector sources = baseColor.GetConnectedSources();
+        ASSERT_EQ(sources.size(), 1u);
+        GfVec3f factor(0.0f);
+        EXPECT_TRUE(getShaderInput(sources[0].source.GetPrim(), "in1", &factor));
+        EXPECT_EQ(factor, GfVec3f(1.0f));
+    }
+}
+
 // KHR_materials_iridescence: maps to the OpenPBR thin-film lobe.
 // iridescenceThicknessMaximum is converted from nanometers to micrometers (×0.001).
 TEST(GlTFSanityTests, ImportExtIridescence)
