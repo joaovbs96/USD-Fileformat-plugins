@@ -2870,6 +2870,39 @@ getIndices(const tinygltf::Model& model,
     }
 }
 
+// Keeps only the whole triangles of a triangle list whose vertices all exist. A trailing partial
+// triangle or an index past the last vertex would otherwise author a mesh whose topology does not
+// match its points.
+static void
+removeIncompleteTriangles(PXR_NS::VtArray<int>& indices,
+                          size_t numVertices,
+                          const std::string& meshName)
+{
+    const size_t triangleCount = indices.size() / 3;
+    size_t kept = 0;
+    for (size_t t = 0; t < triangleCount; t++) {
+        const int a = indices[3 * t];
+        const int b = indices[3 * t + 1];
+        const int c = indices[3 * t + 2];
+        if (a < 0 || b < 0 || c < 0 || static_cast<size_t>(a) >= numVertices ||
+            static_cast<size_t>(b) >= numVertices || static_cast<size_t>(c) >= numVertices) {
+            continue;
+        }
+        indices[3 * kept] = a;
+        indices[3 * kept + 1] = b;
+        indices[3 * kept + 2] = c;
+        kept++;
+    }
+    if (kept != triangleCount || indices.size() % 3 != 0) {
+        TF_WARN("Mesh '%s': dropped %zu incomplete or out-of-range triangle(s) and %zu trailing "
+                "index(es)",
+                meshName.c_str(),
+                triangleCount - kept,
+                indices.size() % 3);
+        indices.resize(3 * kept);
+    }
+}
+
 // Validate that a vertex-attribute accessor has the glTF type expected by its destination layout
 // before its data is sized and read. The POSITION/NORMAL/TANGENT/TEXCOORD destination buffers are
 // sized from the GLTF semantic (VEC3/VEC3/VEC4/VEC2), but readAccessorDataToFloat copies bytes
@@ -3201,6 +3234,7 @@ importMeshes(ImportGltfContext& ctx)
 
                     break;
             }
+            removeIncompleteTriangles(mesh.indices, mesh.points.size(), mesh.displayName);
             mesh.faces = PXR_NS::VtArray<int>(mesh.indices.size() / 3, 3);
 
             importMeshJointWeights(*ctx.gltf, primitive, mesh);
