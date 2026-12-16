@@ -63,3 +63,45 @@ TEST(OBJSanityTests, MtlBumpMultiplierAndBoostKeepTheMap)
     }
     EXPECT_EQ(normalMaps, 1);
 }
+
+// The -bm multiplier changes the normal map baked from a bump map, and materials with the same
+// bump map and multiplier share it.
+TEST(OBJSanityTests, MtlBumpMultiplierBakesDistinctNormalMaps)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeSolidPng(tmp.path / "height.png", 2, 2, GfVec4f(0.5f, 0.5f, 0.5f, 1.0f));
+    writeFile(tmp.path / "multiplier.mtl",
+              "newmtl plain\nbump height.png\n"
+              "newmtl strong\nbump -bm 2 height.png\n"
+              "newmtl strongToo\nbump -bm 2 height.png\n");
+    writeFile(tmp.path / "multiplier.obj",
+              "mtllib multiplier.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "usemtl plain\nf 1 2 3\n"
+              "usemtl strong\nf 1 2 3\n"
+              "usemtl strongToo\nf 1 2 3\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "multiplier.obj").string());
+    ASSERT_TRUE(stage);
+
+    UsdData imported;
+    ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+    auto normalImageOf = [&](const std::string& name) {
+        for (const OpenPbrMaterial& m : imported.openPbrMaterials) {
+            if (m.name == name) {
+                return m.geometry_normal.image;
+            }
+        }
+        for (const Material& m : imported.materials) {
+            if (m.name == name) {
+                return m.normal.image;
+            }
+        }
+        return -1;
+    };
+    EXPECT_GE(normalImageOf("plain"), 0);
+    EXPECT_GE(normalImageOf("strong"), 0);
+    EXPECT_NE(normalImageOf("plain"), normalImageOf("strong"));
+    EXPECT_EQ(normalImageOf("strong"), normalImageOf("strongToo"));
+}

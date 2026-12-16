@@ -290,7 +290,8 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                       m.mapD, opacity, importChannel(m.mapD.channel), m.d, 1.0f);
                 }
 
-                inputTranslator.translateNormals(bump, normal, um.geometry_normal);
+                inputTranslator.translateNormals(
+                  bump, normal, um.geometry_normal, m.bump.bumpMultiplier);
                 inputTranslator.translateDirect(opacity, um.geometry_opacity);
                 inputTranslator.translateDirect(ior, um.specular_ior);
 
@@ -359,7 +360,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                       m.mapD, opacity, importChannel(m.mapD.channel), m.d, 1.0f);
                 }
 
-                inputTranslator.translateNormals(bump, normal, um.normal);
+                inputTranslator.translateNormals(bump, normal, um.normal, m.bump.bumpMultiplier);
                 inputTranslator.translateDirect(opacity, um.opacity);
                 inputTranslator.translateDirect(ior, um.ior);
 

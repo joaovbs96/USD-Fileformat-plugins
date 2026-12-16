@@ -1852,13 +1852,20 @@ InputTranslator::translatePhong2Roughness(const Input& specularIn,
 }
 
 bool
-InputTranslator::translateNormals(const Input& bumpIn, const Input& normalsIn, Input& normalsOut)
+InputTranslator::translateNormals(const Input& bumpIn,
+                                  const Input& normalsIn,
+                                  Input& normalsOut,
+                                  float bumpMultiplier)
 {
     if (normalsIn.image >= 0) {
         translateDirect(normalsIn, normalsOut);
     } else if (bumpIn.image >= 0) {
         int normalTexture = -1;
-        std::string key = "bump2Normal-" + std::to_string(bumpIn.image) + ".png";
+        std::string key = "bump2Normal-" + std::to_string(bumpIn.image);
+        if (bumpMultiplier != 1.0f) {
+            key += TfStringPrintf("-bm%.9g", bumpMultiplier);
+        }
+        key += ".png";
         if (const auto& it = mCache.find(key); it != mCache.end()) {
             normalTexture = it->second;
         } else {
@@ -1867,7 +1874,7 @@ InputTranslator::translateNormals(const Input& bumpIn, const Input& normalsIn, I
                 const ImageAsset& bumpAsset = mImagesSrc[bumpIn.image];
                 Image bump;
                 GUARD(bump.read(bumpAsset, 1), "Invalid bump image");
-                bumpToNormal(bump, normal, 3);
+                bumpToNormal(bump, normal, 3 * bumpMultiplier);
             }
             normalTexture = mImagesDst.size();
             mImagesDst.push_back(ImageAsset());
