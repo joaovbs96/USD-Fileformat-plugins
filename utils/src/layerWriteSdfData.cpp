@@ -961,10 +961,10 @@ _writePointsOrMesh(WriteSdfContext& ctx,
 {
     if (mesh.asPoints) {
         SdfPath pointsPath = _writePoints(ctx.sdfData, parentPath, mesh);
-        _bindMeshMaterial(ctx.sdfData, pointsPath, ctx.materialMap, mesh);
+        _bindMeshMaterial(ctx, pointsPath, mesh);
     } else if (mesh.asCurves) {
         SdfPath curvesPath = _writeLinearCurves(ctx.sdfData, parentPath, mesh);
-        _bindMeshMaterial(ctx.sdfData, curvesPath, ctx.materialMap, mesh);
+        _bindMeshMaterial(ctx, curvesPath, mesh);
     } else {
         SdfPath meshPath =
           _writeMesh(ctx.sdfData, parentPath, ctx.materialMap, mesh, mesh.name, skeletonPath);
