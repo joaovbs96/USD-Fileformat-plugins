@@ -3778,6 +3778,26 @@ TEST(GlTFSanityTests, TextureTransformImportRejectsOverflow)
     EXPECT_TRUE(input->hasDefaultTransform());
 }
 
+// The texCoord of KHR_texture_transform overrides the texCoord of the texture info.
+TEST(GlTFSanityTests, TextureTransformTexCoordOverride)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeSpecGlossImages(tmp.path, 4, 4);
+    const std::string material =
+      R"({ "name": "Transform", "pbrMetallicRoughness": { "baseColorTexture": { "index": 0,
+             "extensions": { "KHR_texture_transform": { "texCoord": 1 } } } } })";
+    UsdStageRefPtr stage =
+      openAssetStage(writeSpecGlossMaterialsGltf(tmp.path, { material }).string());
+    ASSERT_TRUE(stage);
+    UsdData imported;
+    ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+    const Input* input = findTexturedBaseColor(imported);
+    ASSERT_TRUE(input);
+    EXPECT_EQ(input->uvIndex, 1);
+}
+
 // A finite UsdTransform2d whose glTF offset overflows a float is not exported.
 TEST(GlTFSanityTests, TextureTransformExportRejectsOverflow)
 {
