@@ -19,6 +19,7 @@ governing permissions and limitations under the License.
 #include <fileformatutils/pathUtils.h>
 #include <fileformatutils/test.h>
 #include <gtest/gtest.h>
+#include <pxr/base/gf/math.h>
 #include <pxr/base/gf/range3f.h>
 #include <pxr/base/gf/vec3d.h>
 #include <pxr/base/gf/vec3f.h>
@@ -39,9 +40,11 @@ governing permissions and limitations under the License.
 #include <pxr/usd/usdShade/shader.h>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <sstream>
 
 #include <nlohmann/json.hpp>
@@ -491,6 +494,68 @@ TEST(GlTFSanityTests, ExportExtFuzz)
 
     EXPECT_NE(json.find("\"KHR_materials_fuzz\""), std::string::npos)
       << "KHR_materials_fuzz should be present in exported GLTF";
+}
+
+// KHR_lights_punctual intensities are candela (point, spot) and lux (directional). UsdLux
+// intensities are luminance: a sphere or disk light of radius r has a luminous intensity of
+// L * pi r^2 along its axis, and a distant light of the default 0.53 degree angle gives an
+// illuminance of L * pi sin^2(0.265 degrees). Export must give back the glTF values.
+TEST(GlTFSanityTests, LightIntensityUnits)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const std::filesystem::path gltfPath = tmp.path / "lights.gltf";
+    writeFile(gltfPath, R"({
+  "asset": { "version": "2.0" },
+  "extensionsUsed": [ "KHR_lights_punctual" ],
+  "extensions": { "KHR_lights_punctual": { "lights": [
+    { "type": "point", "intensity": 100, "color": [ 1, 1, 1 ] },
+    { "type": "spot", "intensity": 100, "color": [ 1, 1, 1 ],
+      "spot": { "innerConeAngle": 0.2, "outerConeAngle": 0.5 } },
+    { "type": "directional", "intensity": 4, "color": [ 1, 1, 1 ] }
+  ] } },
+  "scene": 0,
+  "scenes": [ { "nodes": [ 0, 1, 2 ] } ],
+  "nodes": [
+    { "extensions": { "KHR_lights_punctual": { "light": 0 } } },
+    { "extensions": { "KHR_lights_punctual": { "light": 1 } } },
+    { "extensions": { "KHR_lights_punctual": { "light": 2 } } }
+  ]
+})");
+    UsdStageRefPtr stage = openAssetStage(gltfPath.string());
+    ASSERT_TRUE(stage);
+
+    constexpr double pi = 3.14159265358979323846;
+    const double sunSolidAngle = pi * std::pow(std::sin(GfDegreesToRadians(0.53 / 2.0)), 2.0);
+    std::map<std::string, double> expected = { { "SphereLight", 100.0 / (pi * 0.01 * 0.01) },
+                                               { "DiskLight", 100.0 / (pi * 0.1 * 0.1) },
+                                               { "DistantLight", 4.0 / sunSolidAngle } };
+    int lightCount = 0;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        auto it = expected.find(prim.GetTypeName().GetString());
+        if (it == expected.end()) {
+            continue;
+        }
+        float intensity = 0.0f;
+        ASSERT_TRUE(prim.GetAttribute(TfToken("inputs:intensity")).Get(&intensity));
+        EXPECT_NEAR(intensity / it->second, 1.0, 1e-4) << it->first;
+        ++lightCount;
+    }
+    EXPECT_EQ(lightCount, 3);
+
+    const std::string outPath = (tmp.path / "lights_out.gltf").string();
+    ASSERT_TRUE(stage->Export(outPath));
+    nlohmann::json exported = parseExportedGltf(outPath);
+    nlohmann::json& lights = exported["extensions"]["KHR_lights_punctual"]["lights"];
+    ASSERT_EQ(lights.size(), 3u);
+    for (const nlohmann::json& light : lights) {
+        const double intensity = light["intensity"].get<double>();
+        if (light["type"] == "directional") {
+            EXPECT_NEAR(intensity, 4.0, 4e-4);
+        } else {
+            EXPECT_NEAR(intensity, 100.0, 1e-2) << light["type"];
+        }
+    }
 }
 
 // KHR_materials_iridescence export round-trip.

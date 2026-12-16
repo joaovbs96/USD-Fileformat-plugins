@@ -17,10 +17,14 @@ governing permissions and limitations under the License.
 
 namespace adobe::usd {
 
-// Experimentally found to result in similar brightnesses between glTF and USD
-constexpr float GLTF_POINT_LIGHT_INTENSITY_MULT = 0.225;
-constexpr float GLTF_DIRECTIONAL_LIGHT_INTENSITY_MULT = 0.0000625;
+// glTF point and spot lights are in candela and UsdLux lights in nits. A sphere light of radius r
+// has a luminous intensity of L * pi r^2 (its projected area) in every direction, a quarter of
+// L times its surface area.
+constexpr float GLTF_POINT_LIGHT_INTENSITY_MULT = 0.25;
 constexpr float GLTF_SPOT_LIGHT_INTENSITY_MULT = 1.0;
+
+// Angular diameter of a UsdLuxDistantLight that does not author one, in degrees
+constexpr float DEFAULT_DISTANT_LIGHT_ANGLE = 0.53;
 
 // Note there is no concept of a light radius in glTF
 constexpr float DEFAULT_POINT_LIGHT_RADIUS = 0.01; // 1 cm
@@ -45,6 +49,11 @@ readGltfFromMemory(tinygltf::Model& gltf,
                    size_t bufferSize);
 bool
 writeGltf(const WriteGltfOptions& options, tinygltf::Model& gltf, const std::string& filename);
+
+// Returns the illuminance in lux of a UsdLuxDistantLight with a luminance of 1 nit, the size
+// factor of the UsdLux normalize formula. glTF directional lights are in lux.
+float
+distantLightSizeFactor(float angleDegrees);
 
 void
 printMatrix(const std::string& name, const PXR_NS::GfMatrix4d& matrix);

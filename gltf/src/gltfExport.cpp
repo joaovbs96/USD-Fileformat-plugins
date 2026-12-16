@@ -261,7 +261,7 @@ exportLights(ExportGltfContext& ctx)
             case LightType::Sun:
                 gltfLight.type = "directional";
 
-                intensity *= GLTF_DIRECTIONAL_LIGHT_INTENSITY_MULT;
+                intensity *= distantLightSizeFactor(light.angle);
 
                 break;
             default:

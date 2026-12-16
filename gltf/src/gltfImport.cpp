@@ -3958,7 +3958,8 @@ importLights(ImportGltfContext& ctx)
         if (gltfLight.type == "directional") {
             light.type = LightType::Sun;
 
-            intensity /= GLTF_DIRECTIONAL_LIGHT_INTENSITY_MULT;
+            // The light authors no angle, so it has the default one
+            intensity /= distantLightSizeFactor(DEFAULT_DISTANT_LIGHT_ANGLE);
 
         } else if (gltfLight.type == "point") {
             light.type = LightType::Sphere;
