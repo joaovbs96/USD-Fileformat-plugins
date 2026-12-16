@@ -487,23 +487,23 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                   hasNormals ? 1 : 0; // Start at 1 if we added a placeholder normal
                 int faceOffset = 0;
 
-                // Track which faces belong to each group (for creating GeomSubsets)
-                struct GroupFaceRange
+                // Faces of the combined mesh per material, in order of first use. Used to create
+                // one GeomSubset per material.
+                struct MaterialFaces
                 {
-                    int startFace;
-                    int faceCount;
                     int material;
+                    VtIntArray faces;
                 };
-                std::vector<GroupFaceRange> groupFaceRanges;
-
-                auto getGroupMaterial = [](const ObjGroup& g) -> int {
-                    if (g.material >= 0)
-                        return g.material;
-                    if (g.subsets.size() == 1)
-                        return g.subsets[0].material;
-                    if (!g.subsets.empty())
-                        return g.subsets.back().material;
-                    return -1;
+                std::vector<MaterialFaces> materialFaces;
+                auto addMaterialFace = [&](int material, int face) {
+                    for (MaterialFaces& mf : materialFaces) {
+                        if (mf.material == material) {
+                            mf.faces.push_back(face);
+                            return;
+                        }
+                    }
+                    materialFaces.push_back({ material, VtIntArray() });
+                    materialFaces.back().faces.push_back(face);
                 };
 
                 // Combine all groups
@@ -511,10 +511,19 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                     if (g.faces.empty())
                         continue;
 
-                    // Track group face range for subset creation
-                    if (useSeparateGroupsAsSubsets) {
-                        groupFaceRanges.push_back(
-                          { faceOffset, static_cast<int>(g.faces.size()), getGroupMaterial(g) });
+                    // Collect the faces of each material used by the group
+                    if (g.subsets.empty()) {
+                        for (size_t i = 0; i < g.faces.size(); i++) {
+                            addMaterialFace(g.material, faceOffset + static_cast<int>(i));
+                        }
+                    }
+                    for (const ObjSubset& s : g.subsets) {
+                        for (int face : s.faces) {
+                            addMaterialFace(s.material, faceOffset + face);
+                        }
+                        if (s.material >= 0) {
+                            current_material = s.material;
+                        }
                     }
 
                     // Append vertices (using push_back for USD version compatibility)
@@ -589,12 +598,6 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                         }
                     }
 
-                    // Track material for the combined mesh
-                    int gMat = getGroupMaterial(g);
-                    if (gMat >= 0) {
-                        current_material = gMat;
-                    }
-
                     vertexOffset += g.vertices.size();
                     faceOffset += g.faces.size();
                 }
@@ -612,20 +615,16 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                     color.interpolation = UsdGeomTokens->vertex;
                 }
 
-                // Create GeomSubsets for separateGroups mode
-                if (useSeparateGroupsAsSubsets && groupFaceRanges.size() > 1) {
-                    for (const auto& range : groupFaceRanges) {
+                // Create one GeomSubset per material when the combined mesh uses several
+                if (materialFaces.size() > 1) {
+                    for (const MaterialFaces& mf : materialFaces) {
                         auto [subsetIndex, subset] = usd.addSubset(meshIndex);
-                        subset.material = range.material;
-                        // Create face indices for this subset
-                        subset.faces.resize(range.faceCount);
-                        for (int i = 0; i < range.faceCount; i++) {
-                            subset.faces[i] = range.startFace + i;
-                        }
+                        subset.material = mf.material;
+                        subset.faces = mf.faces;
                     }
                     TF_DEBUG_MSG(FILE_FORMAT_OBJ,
                                  "Created %zu subsets for mesh '%s': %zu verts, %zu faces\n",
-                                 groupFaceRanges.size(),
+                                 materialFaces.size(),
                                  mesh.name.c_str(),
                                  mesh.points.size(),
                                  mesh.faces.size());
