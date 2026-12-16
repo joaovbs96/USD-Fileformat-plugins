@@ -785,13 +785,17 @@ void
 _uniquifySiblingMeshes(std::vector<Mesh>& all, const std::vector<int>& siblingIndices)
 {
     static const std::string pointsStr = "Points";
+    static const std::string curvesStr = "Curves";
     static const std::string meshStr = "Mesh";
     std::unordered_map<std::string, int> siblingNames;
 
     for (int idx : siblingIndices) {
         Mesh& sibling = all[idx];
-        auto [nodeName, displayName] = _makeValidPrimName(
-          sibling.name, sibling.displayName, sibling.asPoints ? pointsStr : meshStr);
+        auto [nodeName, displayName] = _makeValidPrimName(sibling.name,
+                                                          sibling.displayName,
+                                                          sibling.asPoints   ? pointsStr
+                                                          : sibling.asCurves ? curvesStr
+                                                                             : meshStr);
         sibling.name = nodeName;
         sibling.displayName = displayName;
         // We skip uniquifying the names of meshes that will become prototypes, since the unique
@@ -816,6 +820,7 @@ _uniquifyNode(UsdData& data, Node& node)
     // hardcoded path "vol/ngp" and cannot collide.
     // Camera and light are seeded first since _writeNode writes them before geometry.
     static const std::string pointsStr = "Points";
+    static const std::string curvesStr = "Curves";
     static const std::string meshStr = "Mesh";
     std::unordered_map<std::string, int> childPrimNames;
 
@@ -845,7 +850,9 @@ _uniquifyNode(UsdData& data, Node& node)
     // a slot in this namespace and must participate in uniquification like any other sibling.
     for (int idx : node.staticMeshes) {
         Mesh& mesh = data.meshes[idx];
-        const std::string& defaultName = mesh.asPoints ? pointsStr : meshStr;
+        const std::string& defaultName = mesh.asPoints   ? pointsStr
+                                         : mesh.asCurves ? curvesStr
+                                                         : meshStr;
         auto [name, displayName] = _makeValidPrimName(mesh.name, mesh.displayName, defaultName);
         mesh.name = name;
         mesh.displayName = displayName;

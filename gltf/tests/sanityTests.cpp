@@ -30,7 +30,9 @@ governing permissions and limitations under the License.
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usd/stage.h>
+#include <pxr/usd/usdGeom/basisCurves.h>
 #include <pxr/usd/usdGeom/mesh.h>
+#include <pxr/usd/usdGeom/points.h>
 #include <pxr/usd/usdGeom/primvarsAPI.h>
 #include <pxr/usd/usdGeom/xformable.h>
 #include <pxr/usd/usdShade/input.h>
@@ -42,6 +44,7 @@ governing permissions and limitations under the License.
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <sstream>
 
 #include <nlohmann/json.hpp>
@@ -311,23 +314,26 @@ TEST(GlTFSanityTests, ImportExtDispersion)
     EXPECT_NEAR(abbeNumber, 20.0f, 1e-5f);
 }
 
-// Point and line primitives are not imported as triangles: their meshes get no faces instead of
-// a face-vertex index list that does not match the face counts.
-TEST(GlTFSanityTests, ImportSkipsFacesOfPointsAndLines)
+// Point primitives are imported as UsdGeomPoints and line primitives as linear
+// UsdGeomBasisCurves, with one curve per segment (LINES), one open curve (LINE_STRIP), or one
+// curve that returns to its first point (LINE_LOOP). Indexed vertices are expanded.
+TEST(GlTFSanityTests, ImportPointsAndLinesAsPointsAndCurves)
 {
     ScopedTempDir tmp;
     ASSERT_FALSE(tmp.path.empty());
-    // Three FLOAT positions shared by a POINTS primitive and a LINES primitive with indices 0 1.
+    // Three FLOAT positions shared by all primitives; the LINES primitive has indices 0 1.
     const std::filesystem::path gltfPath = tmp.path / "lines.gltf";
     writeFile(gltfPath, R"({
   "asset": { "version": "2.0" },
   "scene": 0,
-  "scenes": [ { "nodes": [ 0, 1 ] } ],
-  "nodes": [ { "mesh": 0 }, { "mesh": 1 } ],
+  "scenes": [ { "nodes": [ 0, 1, 2, 3 ] } ],
+  "nodes": [ { "mesh": 0 }, { "mesh": 1 }, { "mesh": 2 }, { "mesh": 3 } ],
   "meshes": [
     { "name": "Points", "primitives": [ { "attributes": { "POSITION": 0 }, "mode": 0 } ] },
     { "name": "Lines",
-      "primitives": [ { "attributes": { "POSITION": 0 }, "indices": 1, "mode": 1 } ] } ],
+      "primitives": [ { "attributes": { "POSITION": 0 }, "indices": 1, "mode": 1 } ] },
+    { "name": "Strip", "primitives": [ { "attributes": { "POSITION": 0 }, "mode": 3 } ] },
+    { "name": "Loop", "primitives": [ { "attributes": { "POSITION": 0 }, "mode": 2 } ] } ],
   "buffers": [ { "byteLength": 40, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAA==" } ],
   "bufferViews": [ { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
                    { "buffer": 0, "byteOffset": 36, "byteLength": 4 } ],
@@ -340,20 +346,39 @@ TEST(GlTFSanityTests, ImportSkipsFacesOfPointsAndLines)
     ASSERT_TRUE(stage);
 
     int meshes = 0;
+    int pointClouds = 0;
+    std::map<std::string, VtIntArray> curveCounts;
+    std::map<std::string, VtVec3fArray> curvePoints;
     for (const UsdPrim& prim : stage->Traverse()) {
-        if (!prim.IsA<UsdGeomMesh>()) {
-            continue;
+        if (prim.IsA<UsdGeomMesh>()) {
+            meshes++;
+        } else if (prim.IsA<UsdGeomPoints>()) {
+            pointClouds++;
+            VtVec3fArray points;
+            UsdGeomPoints(prim).GetPointsAttr().Get(&points);
+            EXPECT_EQ(points.size(), 3u);
+        } else if (prim.IsA<UsdGeomBasisCurves>()) {
+            UsdGeomBasisCurves curves(prim);
+            TfToken type;
+            curves.GetTypeAttr().Get(&type);
+            EXPECT_EQ(type, UsdGeomTokens->linear);
+            const std::string name = prim.GetName();
+            curves.GetCurveVertexCountsAttr().Get(&curveCounts[name]);
+            curves.GetPointsAttr().Get(&curvePoints[name]);
         }
-        meshes++;
-        UsdGeomMesh mesh(prim);
-        VtIntArray counts;
-        VtIntArray indices;
-        mesh.GetFaceVertexCountsAttr().Get(&counts);
-        mesh.GetFaceVertexIndicesAttr().Get(&indices);
-        EXPECT_TRUE(counts.empty()) << prim.GetPath();
-        EXPECT_TRUE(indices.empty()) << prim.GetPath();
     }
-    EXPECT_EQ(meshes, 2);
+    EXPECT_EQ(meshes, 0);
+    EXPECT_EQ(pointClouds, 1);
+    ASSERT_EQ(curveCounts.size(), 3u);
+    const VtVec3fArray& lines = curvePoints.begin()->second;
+    EXPECT_EQ(curveCounts.begin()->second, VtIntArray({ 2 }));
+    ASSERT_EQ(lines.size(), 2u);
+    EXPECT_EQ(lines[1], GfVec3f(1.0f, 0.0f, 0.0f));
+    const VtVec3fArray& loop = std::next(curvePoints.begin())->second;
+    EXPECT_EQ(std::next(curveCounts.begin())->second, VtIntArray({ 4 }));
+    ASSERT_EQ(loop.size(), 4u);
+    EXPECT_EQ(loop[3], loop[0]);
+    EXPECT_EQ(curveCounts.rbegin()->second, VtIntArray({ 3 }));
 }
 
 // KHR_materials_fuzz: maps fuzzFactor, fuzzColorFactor, and fuzzRoughnessFactor to the
