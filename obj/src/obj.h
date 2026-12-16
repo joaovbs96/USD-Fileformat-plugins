@@ -96,6 +96,10 @@ struct ObjMaterial
     // Extended attributes for PBR
     float roughness = -1;
     float metallic = -1;
+    float sheen = -1;
+    float clearcoat = -1;
+    float clearcoatRoughness = -1;
+    float anisotropy = -1;
     ObjMap mapRoughness;
     ObjMap mapMetallic;
 

@@ -241,6 +241,10 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 Input bump;
                 Input opacity;
                 Input ior;
+                Input sheen;
+                Input clearcoat;
+                Input clearcoatRoughness;
+                Input anisotropy;
                 Input transmission;
                 Input absorptionColor;
                 importMaterialProperty(m.mapKd, diffuse, AdobeTokens->rgb, m.kd);
@@ -277,6 +281,11 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 importMaterialProperty(m.norm, normal, AdobeTokens->rgb, GfVec3f(-1));
                 importMaterialProperty(m.bump, bump, importChannel(m.bump.channel), -1);
                 importMaterialProperty(ObjMap(), ior, TfToken(), m.ni, 1.5f);
+                importMaterialProperty(ObjMap(), sheen, TfToken(), m.sheen);
+                importMaterialProperty(ObjMap(), clearcoat, TfToken(), m.clearcoat);
+                importMaterialProperty(
+                  ObjMap(), clearcoatRoughness, TfToken(), m.clearcoatRoughness);
+                importMaterialProperty(ObjMap(), anisotropy, TfToken(), m.anisotropy);
 
                 importEmissive(m, inputTranslator, diffuse, um.emission_color);
                 if (!um.emission_color.isEmpty()) {
@@ -293,6 +302,10 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 inputTranslator.translateNormals(bump, normal, um.geometry_normal);
                 inputTranslator.translateDirect(opacity, um.geometry_opacity);
                 inputTranslator.translateDirect(ior, um.specular_ior);
+                inputTranslator.translateDirect(sheen, um.fuzz_weight);
+                inputTranslator.translateDirect(clearcoat, um.coat_weight);
+                inputTranslator.translateDirect(clearcoatRoughness, um.coat_roughness);
+                inputTranslator.translateDirect(anisotropy, um.specular_roughness_anisotropy);
 
                 if (importMaterialProperty(
                       m.mapTranslucence, transmission, AdobeTokens->r, m.translucence)) {
@@ -318,6 +331,9 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 Input bump;
                 Input opacity;
                 Input ior;
+                Input clearcoat;
+                Input clearcoatRoughness;
+                Input anisotropy;
                 Input transmission;
                 Input absorptionColor;
                 importMaterialProperty(m.mapKd, diffuse, AdobeTokens->rgb, m.kd);
@@ -349,6 +365,10 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 importMaterialProperty(m.norm, normal, AdobeTokens->rgb, GfVec3f(-1));
                 importMaterialProperty(m.bump, bump, importChannel(m.bump.channel), -1);
                 importMaterialProperty(ObjMap(), ior, TfToken(), m.ni, 1.5f);
+                importMaterialProperty(ObjMap(), clearcoat, TfToken(), m.clearcoat);
+                importMaterialProperty(
+                  ObjMap(), clearcoatRoughness, TfToken(), m.clearcoatRoughness);
+                importMaterialProperty(ObjMap(), anisotropy, TfToken(), m.anisotropy);
 
                 importEmissive(m, inputTranslator, diffuse, um.emissiveColor);
 
@@ -362,6 +382,9 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 inputTranslator.translateNormals(bump, normal, um.normal);
                 inputTranslator.translateDirect(opacity, um.opacity);
                 inputTranslator.translateDirect(ior, um.ior);
+                inputTranslator.translateDirect(clearcoat, um.clearcoat);
+                inputTranslator.translateDirect(clearcoatRoughness, um.clearcoatRoughness);
+                inputTranslator.translateDirect(anisotropy, um.anisotropyLevel);
 
                 if (importMaterialProperty(
                       m.mapTranslucence, transmission, AdobeTokens->r, m.translucence)) {
