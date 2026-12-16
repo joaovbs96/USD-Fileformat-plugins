@@ -849,13 +849,14 @@ readAccessorData(const tinygltf::Model& model, int accessorIndex, uint8_t* dst, 
 }
 
 // Converts integer typed values into normalized float values
-// If the integer type is signed, the output range is [-1.0f, 1.0f], otherwise its [0.0f, 1.0f]
+// If the integer type is signed, the output range is [-1.0f, 1.0f], otherwise its [0.0f, 1.0f].
+// As the glTF specification requires, signed values divide by the largest positive value, and the
+// lowest value, which would fall below -1, is clamped.
 template<typename T>
 float
 normalizedFloat(T value)
 {
-    return value < 0 ? -static_cast<float>(value) / std::numeric_limits<T>::lowest()
-                     : static_cast<float>(value) / std::numeric_limits<T>::max();
+    return std::max(static_cast<float>(value) / std::numeric_limits<T>::max(), -1.0f);
 }
 
 // Specialization for floating point source values. In this case we assume the floating point values
