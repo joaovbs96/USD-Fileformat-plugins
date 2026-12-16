@@ -2907,9 +2907,54 @@ validateAttributeAccessorType(const tinygltf::Model& model,
     return true;
 }
 
+// Reads the KHR_materials_variants mappings of a primitive: the material that each variant binds
+// in place of the primitive's material.
+void
+importMaterialVariantMappings(ImportGltfContext& ctx,
+                              const tinygltf::Primitive& primitive,
+                              Mesh& mesh)
+{
+    auto ext = primitive.extensions.find("KHR_materials_variants");
+    if (ext == primitive.extensions.end() || !ext->second.Has("mappings")) {
+        return;
+    }
+    const tinygltf::Value& mappings = ext->second.Get("mappings");
+    for (size_t i = 0; i < mappings.ArrayLen(); i++) {
+        const tinygltf::Value& mapping = mappings.Get(static_cast<int>(i));
+        const tinygltf::Value& materialValue = mapping.Get("material");
+        const int material = materialValue.IsNumber() ? materialValue.GetNumberAsInt() : -1;
+        if (material < 0 || material >= static_cast<int>(ctx.gltf->materials.size())) {
+            TF_WARN("Encountered GLTF material variant mapping with an invalid material\n");
+            continue;
+        }
+        const tinygltf::Value& variants = mapping.Get("variants");
+        for (size_t j = 0; j < variants.ArrayLen(); j++) {
+            const int variant = variants.Get(static_cast<int>(j)).GetNumberAsInt();
+            if (variant < 0 || variant >= static_cast<int>(ctx.usd->materialVariants.size())) {
+                TF_WARN("Encountered GLTF material variant mapping with an out of bounds "
+                        "variant index %d\n",
+                        variant);
+                continue;
+            }
+            mesh.variantMaterials[variant] = material;
+        }
+    }
+}
+
 void
 importMeshes(ImportGltfContext& ctx)
 {
+    // KHR_materials_variants names the variants once for the asset; primitives map them to
+    // materials
+    auto variantsExt = ctx.gltf->extensions.find("KHR_materials_variants");
+    if (variantsExt != ctx.gltf->extensions.end()) {
+        const tinygltf::Value& variants = variantsExt->second.Get("variants");
+        for (size_t i = 0; i < variants.ArrayLen(); i++) {
+            const tinygltf::Value& name = variants.Get(static_cast<int>(i)).Get("name");
+            ctx.usd->materialVariants.push_back(name.IsString() ? name.Get<std::string>() : "");
+        }
+    }
+
     ctx.meshes.resize(ctx.gltf->meshes.size());
     ctx.meshUseCount.resize(ctx.gltf->meshes.size(), 0);
     for (size_t i = 0; i < ctx.gltf->meshes.size(); i++) {
@@ -3227,6 +3272,7 @@ importMeshes(ImportGltfContext& ctx)
                             primitive.material);
                 }
             }
+            importMaterialVariantMappings(ctx, primitive, mesh);
         }
     }
 }
@@ -4439,7 +4485,7 @@ static const std::set<std::string> supportedExtension = {
     "KHR_materials_specular",
     "KHR_materials_transmission",
     "KHR_materials_unlit",
-    // "KHR_materials_variants",
+    "KHR_materials_variants",
     "KHR_materials_volume",
     // "KHR_mesh_quantization",
     // "KHR_texture_basisu",

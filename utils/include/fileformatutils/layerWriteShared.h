@@ -57,6 +57,8 @@ struct WriteSdfContext
     PXR_NS::SdfPathVector skeletonMap;
     PXR_NS::SdfPathVector meshPrototypeMap;
     PXR_NS::SdfPathVector lightMap;
+    // Prims of meshes whose material binding depends on the material variant
+    std::vector<std::pair<PXR_NS::SdfPath, const Mesh*>> materialVariantPrims;
 
     // Per-parent registry of already-used child prim names, keyed by parent prim path. Used to
     // uniquify node names at write time against siblings the import-time uniquify pass cannot see
