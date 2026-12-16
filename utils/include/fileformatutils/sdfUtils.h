@@ -367,11 +367,13 @@ public:
         // the pseudo root is always created and available in all code paths.
         adobe::usd::createPseudoRootSpec(this);
         adobe::usd::applyMaterialModelDefaults(writeUsdPreviewSurface, writeASM, writeOpenPBR);
+        writeGltfPbr = adobe::usd::isWriteGltfPbrEnabled();
     };
 
     bool writeUsdPreviewSurface = true;
     bool writeASM = true;
     bool writeOpenPBR = false;
+    bool writeGltfPbr = false; // glTF only
     bool preserveExtraMaterialInfo = true;
     std::string assetsPath;
 

@@ -3755,6 +3755,214 @@ TEST(GlTFSanityTests, TextureTransformsMatchKhrConvention)
     }
 }
 
+namespace {
+
+// Returns the path of the prim that the given input of a shader is connected to, or an empty path.
+SdfPath
+connectedPrimPath(const UsdPrim& shaderPrim, const char* inputName)
+{
+    UsdShadeInput input = UsdShadeShader(shaderPrim).GetInput(TfToken(inputName));
+    SdfPathVector sources;
+    if (!input || !input.GetAttr().GetConnections(&sources) || sources.size() != 1) {
+        return SdfPath();
+    }
+    return sources[0].GetPrimPath();
+}
+
+TfToken
+shaderId(const UsdPrim& shaderPrim)
+{
+    TfToken id;
+    UsdShadeShader(shaderPrim).GetShaderId(&id);
+    return id;
+}
+
+} // namespace
+
+// With writeGltfPbr, a glTF material is written as a MaterialX gltf_pbr network built from the
+// glTF material: gltf_image lookups with the glTF factors, the KHR_texture_transform values in
+// glTF's convention and the sampler, extensions on the matching gltf_pbr inputs, and no OpenPBR.
+TEST(GlTFSanityTests, ImportWritesGltfPbrNetwork)
+{
+    using namespace adobe::usd;
+
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeSpecGlossImages(tmp.path, 4, 4);
+    const std::string material = R"({ "name": "Pbr", "alphaMode": "MASK", "alphaCutoff": 0.25,
+        "pbrMetallicRoughness": {
+            "baseColorFactor": [ 0.5, 0.25, 1.0, 0.75 ],
+            "baseColorTexture": { "index": 0, "extensions": { "KHR_texture_transform": {
+                "offset": [ 0.25, 0.5 ], "rotation": 0.5, "scale": [ 2, 3 ], "texCoord": 1 } } },
+            "metallicFactor": 1, "roughnessFactor": 0.25,
+            "metallicRoughnessTexture": { "index": 1 } },
+        "normalTexture": { "index": 1, "scale": 0.5 },
+        "extensions": { "KHR_materials_clearcoat": { "clearcoatFactor": 0.5,
+            "clearcoatTexture": { "index": 1 } } } })";
+    const std::string textures = R"("samplers": [ { "wrapS": 33071, "wrapT": 33648 } ],
+        "textures": [ { "source": 0, "sampler": 0 }, { "source": 1 } ])";
+    const std::string path = writeSpecGlossMaterialsGltf(tmp.path, { material }, textures).string();
+
+    UsdStageRefPtr stage = openAssetStage(path, "writeGltfPbr=true");
+    ASSERT_TRUE(stage);
+    const SdfPath materialPath =
+      stage->GetDefaultPrim().GetPath().AppendPath(SdfPath("Materials/Pbr"));
+    const SdfPath graphPath = materialPath.AppendChild(TfToken("GltfPbr"));
+    UsdShadeMaterial usdMaterial(stage->GetPrimAtPath(materialPath));
+    ASSERT_TRUE(usdMaterial);
+    EXPECT_FALSE(stage->GetPrimAtPath(materialPath.AppendChild(TfToken("OpenPBR"))));
+
+    UsdShadeShader surface = usdMaterial.ComputeSurfaceSource({ TfToken("mtlx") });
+    ASSERT_TRUE(surface);
+    EXPECT_EQ(surface.GetPath(), graphPath.AppendChild(TfToken("GltfPbr")));
+    EXPECT_EQ(shaderId(surface.GetPrim()), TfToken("ND_gltf_pbr_surfaceshader"));
+    const UsdPrim surfacePrim = surface.GetPrim();
+
+    // Base color and alpha come from one color4 lookup with the base color factor.
+    const SdfPath baseImagePath = graphPath.AppendChild(TfToken("base_color_image"));
+    EXPECT_EQ(connectedPrimPath(surfacePrim, "base_color"),
+              graphPath.AppendChild(TfToken("base_color_rgb")));
+    EXPECT_EQ(connectedPrimPath(
+                stage->GetPrimAtPath(graphPath.AppendChild(TfToken("base_color_rgb"))), "in"),
+              baseImagePath);
+    EXPECT_EQ(connectedPrimPath(surfacePrim, "alpha"),
+              graphPath.AppendChild(TfToken("alpha_channel")));
+    int alphaMode = 0;
+    EXPECT_TRUE(getShaderInput(surfacePrim, "alpha_mode", &alphaMode));
+    EXPECT_EQ(alphaMode, 1);
+    float alphaCutoff = 0.0f;
+    EXPECT_TRUE(getShaderInput(surfacePrim, "alpha_cutoff", &alphaCutoff));
+    EXPECT_FLOAT_EQ(alphaCutoff, 0.25f);
+
+    const UsdPrim baseImage = stage->GetPrimAtPath(baseImagePath);
+    EXPECT_EQ(shaderId(baseImage), TfToken("ND_gltf_image_color4_color4_1_0"));
+    GfVec4f factor;
+    EXPECT_TRUE(getShaderInput(baseImage, "factor", &factor));
+    EXPECT_EQ(factor, GfVec4f(0.5f, 0.25f, 1.0f, 0.75f));
+    UsdShadeInput fileInput = UsdShadeShader(baseImage).GetInput(TfToken("file"));
+    SdfAssetPath file;
+    EXPECT_TRUE(fileInput.Get(&file));
+    EXPECT_NE(file.GetAssetPath().find("diffuse.png"), std::string::npos);
+    EXPECT_EQ(fileInput.GetAttr().GetColorSpace(), TfToken("srgb_texture"));
+
+    // KHR_texture_transform keeps glTF's values, with the rotation in degrees, and its texCoord
+    // selects the second UV set.
+    GfVec2f offset;
+    GfVec2f scale;
+    float rotate = 0.0f;
+    int operationOrder = 1;
+    EXPECT_TRUE(getShaderInput(baseImage, "offset", &offset));
+    EXPECT_TRUE(getShaderInput(baseImage, "scale", &scale));
+    EXPECT_TRUE(getShaderInput(baseImage, "rotate", &rotate));
+    EXPECT_TRUE(getShaderInput(baseImage, "operationorder", &operationOrder));
+    EXPECT_EQ(offset, GfVec2f(0.25f, 0.5f));
+    EXPECT_EQ(scale, GfVec2f(2.0f, 3.0f));
+    EXPECT_NEAR(rotate, 0.5 * rad2deg, 1e-4);
+    EXPECT_EQ(operationOrder, 0);
+    const SdfPath texcoordPath = connectedPrimPath(baseImage, "texcoord");
+    EXPECT_EQ(texcoordPath, graphPath.AppendChild(TfToken("texCoordReader1")));
+    std::string geomprop;
+    EXPECT_TRUE(getShaderInput(stage->GetPrimAtPath(texcoordPath), "geomprop", &geomprop));
+    EXPECT_EQ(geomprop, "st1");
+    std::string uAddressMode;
+    std::string vAddressMode;
+    EXPECT_TRUE(getShaderInput(baseImage, "uaddressmode", &uAddressMode));
+    EXPECT_TRUE(getShaderInput(baseImage, "vaddressmode", &vAddressMode));
+    EXPECT_EQ(uAddressMode, "clamp");
+    EXPECT_EQ(vAddressMode, "mirror");
+
+    // Metallic (B) and roughness (G) of the metallic-roughness texture, scaled by their factors.
+    const UsdPrim metallicChannel =
+      stage->GetPrimAtPath(graphPath.AppendChild(TfToken("metallic_channel")));
+    EXPECT_EQ(connectedPrimPath(surfacePrim, "metallic"), metallicChannel.GetPath());
+    int index = -1;
+    EXPECT_TRUE(getShaderInput(metallicChannel, "index", &index));
+    EXPECT_EQ(index, 2);
+    const UsdPrim roughnessFactor =
+      stage->GetPrimAtPath(graphPath.AppendChild(TfToken("roughness_factor")));
+    EXPECT_EQ(connectedPrimPath(surfacePrim, "roughness"), roughnessFactor.GetPath());
+    float roughnessScale = 0.0f;
+    EXPECT_TRUE(getShaderInput(roughnessFactor, "in2", &roughnessScale));
+    EXPECT_FLOAT_EQ(roughnessScale, 0.25f);
+    EXPECT_EQ(
+      UsdShadeShader(stage->GetPrimAtPath(graphPath.AppendChild(TfToken("roughness_image"))))
+        .GetInput(TfToken("file"))
+        .GetAttr()
+        .GetColorSpace(),
+      TfToken("raw"));
+
+    // The normal map scale goes to the normalmap node.
+    const SdfPath normalMapPath = graphPath.AppendChild(TfToken("normal_normalmap"));
+    EXPECT_EQ(connectedPrimPath(surfacePrim, "normal"), normalMapPath);
+    float normalScale = 0.0f;
+    EXPECT_TRUE(getShaderInput(stage->GetPrimAtPath(normalMapPath), "scale", &normalScale));
+    EXPECT_FLOAT_EQ(normalScale, 0.5f);
+
+    // KHR_materials_clearcoat maps to the clearcoat input.
+    const UsdPrim clearcoatFactor =
+      stage->GetPrimAtPath(graphPath.AppendChild(TfToken("clearcoat_factor")));
+    EXPECT_EQ(connectedPrimPath(surfacePrim, "clearcoat"), clearcoatFactor.GetPath());
+    EXPECT_EQ(connectedPrimPath(clearcoatFactor, "in1"),
+              graphPath.AppendChild(TfToken("clearcoat_channel")));
+    float clearcoatScale = 0.0f;
+    EXPECT_TRUE(getShaderInput(clearcoatFactor, "in2", &clearcoatScale));
+    EXPECT_FLOAT_EQ(clearcoatScale, 0.5f);
+}
+
+// Extension values without textures map to gltf_pbr inputs, and without writeGltfPbr the material
+// keeps its OpenPBR network.
+TEST(GlTFSanityTests, ImportWritesGltfPbrExtensionValues)
+{
+    using namespace adobe::usd;
+
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeSpecGlossImages(tmp.path, 4, 4);
+    const std::string material = R"({ "name": "Glass", "emissiveFactor": [ 1, 0.5, 0.25 ],
+        "extensions": {
+            "KHR_materials_emissive_strength": { "emissiveStrength": 4 },
+            "KHR_materials_ior": { "ior": 1.4 },
+            "KHR_materials_transmission": { "transmissionFactor": 1 },
+            "KHR_materials_volume": { "thicknessFactor": 0.5, "attenuationDistance": 2,
+                                      "attenuationColor": [ 0.5, 0.75, 1 ] } } })";
+    const std::string path = writeSpecGlossMaterialsGltf(tmp.path, { material }).string();
+
+    UsdStageRefPtr stage = openAssetStage(path, "writeGltfPbr=true");
+    ASSERT_TRUE(stage);
+    const SdfPath materialPath =
+      stage->GetDefaultPrim().GetPath().AppendPath(SdfPath("Materials/Glass"));
+    const UsdPrim surface =
+      stage->GetPrimAtPath(materialPath.AppendPath(SdfPath("GltfPbr/GltfPbr")));
+    ASSERT_TRUE(surface);
+
+    GfVec3f emissive;
+    float emissiveStrength = 0.0f;
+    float ior = 0.0f;
+    float transmission = 0.0f;
+    float thickness = 0.0f;
+    float attenuationDistance = 0.0f;
+    GfVec3f attenuationColor;
+    EXPECT_TRUE(getShaderInput(surface, "emissive", &emissive));
+    EXPECT_TRUE(getShaderInput(surface, "emissive_strength", &emissiveStrength));
+    EXPECT_TRUE(getShaderInput(surface, "ior", &ior));
+    EXPECT_TRUE(getShaderInput(surface, "transmission", &transmission));
+    EXPECT_TRUE(getShaderInput(surface, "thickness", &thickness));
+    EXPECT_TRUE(getShaderInput(surface, "attenuation_distance", &attenuationDistance));
+    EXPECT_TRUE(getShaderInput(surface, "attenuation_color", &attenuationColor));
+    EXPECT_EQ(emissive, GfVec3f(1.0f, 0.5f, 0.25f));
+    EXPECT_FLOAT_EQ(emissiveStrength, 4.0f);
+    EXPECT_FLOAT_EQ(ior, 1.4f);
+    EXPECT_FLOAT_EQ(transmission, 1.0f);
+    EXPECT_FLOAT_EQ(thickness, 0.5f);
+    EXPECT_FLOAT_EQ(attenuationDistance, 2.0f);
+    EXPECT_EQ(attenuationColor, GfVec3f(0.5f, 0.75f, 1.0f));
+
+    UsdStageRefPtr openPbrStage = openAssetStage(path, "writeGltfPbr=false&writeOpenPBR=true");
+    ASSERT_TRUE(openPbrStage);
+    EXPECT_FALSE(openPbrStage->GetPrimAtPath(materialPath.AppendChild(TfToken("GltfPbr"))));
+    EXPECT_TRUE(getOpenPbrSurfacePrim(openPbrStage, materialPath.GetString()));
+}
+
 // Finite KHR values whose converted translation overflows a float are ignored rather than
 // authored as infinite.
 TEST(GlTFSanityTests, TextureTransformImportRejectsOverflow)

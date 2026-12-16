@@ -54,11 +54,13 @@ importTextureTransform(const tinygltf::ExtensionMap& extensions, Input& input);
 /// Gltf skins are imported as Skeletons in USD with joints, bindTransforms and restTransforms.
 /// For nodes with a mesh and skin we position the mesh under the root joint of the associated
 /// skeleton.
+/// textureImages, if given, receives the map from glTF texture indices to indices into usd.images
 bool
 importGltf(const ImportGltfOptions& options,
            tinygltf::Model& model,
            UsdData& usd,
-           const std::string& filename);
+           const std::string& filename,
+           std::unordered_map<int, int>* textureImages = nullptr);
 
 /// \ingroup usdgltf
 /// \brief setup an image input for a texture
