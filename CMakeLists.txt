@@ -133,12 +133,6 @@ endif()
 
 add_subdirectory(utils)
 
-# Generic, protocol-free libraries reused by the sandbox protocol layer (and,
-# later, other out-of-process work). Built unconditionally; tiny and dependency-light.
-add_subdirectory(serialization)
-
-add_subdirectory(ipc)
-
 include(cmake/AddUsdFileformat.cmake)
 
 # Initialize the list for all the plugins
@@ -169,6 +163,9 @@ if (USD_FILEFORMATS_ENABLE_STL)
 endif()
 
 if (USD_FILEFORMATS_SANDBOXED_EXTENSIONS) # Only build sandbox if there are sandboxed extensions
+    # Generic, protocol-free libraries used only by the sandbox
+    add_subdirectory(serialization)
+    add_subdirectory(ipc)
     add_subdirectory(sandbox)
 endif()
 
