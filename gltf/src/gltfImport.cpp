@@ -3194,9 +3194,9 @@ importMeshes(ImportGltfContext& ctx)
                 case TINYGLTF_MODE_LINE_LOOP:
                 case TINYGLTF_MODE_LINE_STRIP:
                 default:
-                    getIndices(*ctx.gltf, indicesIndex, mesh.points.size(), mesh.indices);
-
-                    TF_WARN("Encountered GLTF primitive with unsupported mode %d\n",
+                    // Points and lines are not triangles: reading their indices as a triangle
+                    // list would author an invalid mesh, so the primitive gets no faces
+                    TF_WARN("Skipping the faces of a GLTF primitive with unsupported mode %d\n",
                             primitive.mode);
 
                     break;

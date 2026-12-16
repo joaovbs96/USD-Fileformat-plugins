@@ -311,6 +311,51 @@ TEST(GlTFSanityTests, ImportExtDispersion)
     EXPECT_NEAR(abbeNumber, 20.0f, 1e-5f);
 }
 
+// Point and line primitives are not imported as triangles: their meshes get no faces instead of
+// a face-vertex index list that does not match the face counts.
+TEST(GlTFSanityTests, ImportSkipsFacesOfPointsAndLines)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    // Three FLOAT positions shared by a POINTS primitive and a LINES primitive with indices 0 1.
+    const std::filesystem::path gltfPath = tmp.path / "lines.gltf";
+    writeFile(gltfPath, R"({
+  "asset": { "version": "2.0" },
+  "scene": 0,
+  "scenes": [ { "nodes": [ 0, 1 ] } ],
+  "nodes": [ { "mesh": 0 }, { "mesh": 1 } ],
+  "meshes": [
+    { "name": "Points", "primitives": [ { "attributes": { "POSITION": 0 }, "mode": 0 } ] },
+    { "name": "Lines",
+      "primitives": [ { "attributes": { "POSITION": 0 }, "indices": 1, "mode": 1 } ] } ],
+  "buffers": [ { "byteLength": 40, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAABAA==" } ],
+  "bufferViews": [ { "buffer": 0, "byteOffset": 0, "byteLength": 36 },
+                   { "buffer": 0, "byteOffset": 36, "byteLength": 4 } ],
+  "accessors": [
+    { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+      "min": [ 0, 0, 0 ], "max": [ 1, 1, 0 ] },
+    { "bufferView": 1, "componentType": 5123, "count": 2, "type": "SCALAR" } ]
+})");
+    UsdStageRefPtr stage = openAssetStage(gltfPath.string());
+    ASSERT_TRUE(stage);
+
+    int meshes = 0;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        if (!prim.IsA<UsdGeomMesh>()) {
+            continue;
+        }
+        meshes++;
+        UsdGeomMesh mesh(prim);
+        VtIntArray counts;
+        VtIntArray indices;
+        mesh.GetFaceVertexCountsAttr().Get(&counts);
+        mesh.GetFaceVertexIndicesAttr().Get(&indices);
+        EXPECT_TRUE(counts.empty()) << prim.GetPath();
+        EXPECT_TRUE(indices.empty()) << prim.GetPath();
+    }
+    EXPECT_EQ(meshes, 2);
+}
+
 // KHR_materials_fuzz: maps fuzzFactor, fuzzColorFactor, and fuzzRoughnessFactor to the
 // OpenPBR fuzz lobe (fuzz_weight, fuzz_color, fuzz_roughness).
 TEST(GlTFSanityTests, ImportExtFuzz)
