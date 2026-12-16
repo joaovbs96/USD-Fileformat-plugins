@@ -7,11 +7,14 @@ usd_plugin_compile_config(objSanityTests)
 target_link_libraries(objSanityTests
 PRIVATE
     usd
+    usdObj
     GTest::gtest
     GTest::gtest_main
     fileformatUtilsTest
     gtestCommon
 )
+
+target_include_directories(objSanityTests PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../src")
 
 gtest_add_tests(TARGET objSanityTests AUTO)
 configure_file("${CMAKE_CURRENT_SOURCE_DIR}/SanityCube.obj" "${CMAKE_CURRENT_BINARY_DIR}/SanityCube.obj" COPYONLY)
