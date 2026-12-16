@@ -87,6 +87,43 @@ TEST(GlTFSanityTests, LoadCube)
     ASSERT_TRUE(mesh);
 }
 
+// A KHR_lights_punctual light without a color is white, as the extension specifies. An authored
+// color is kept.
+TEST(GlTFSanityTests, ImportLightDefaultColor)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const std::filesystem::path gltfPath = tmp.path / "lights.gltf";
+    writeFile(gltfPath, R"({
+  "asset": { "version": "2.0" },
+  "extensionsUsed": [ "KHR_lights_punctual" ],
+  "extensions": { "KHR_lights_punctual": { "lights": [
+    { "name": "Default", "type": "point", "intensity": 10 },
+    { "name": "Red", "type": "point", "intensity": 10, "color": [ 1, 0, 0 ] }
+  ] } },
+  "scene": 0,
+  "scenes": [ { "nodes": [ 0, 1 ] } ],
+  "nodes": [
+    { "extensions": { "KHR_lights_punctual": { "light": 0 } } },
+    { "extensions": { "KHR_lights_punctual": { "light": 1 } } }
+  ]
+})");
+    UsdStageRefPtr stage = openAssetStage(gltfPath.string());
+    ASSERT_TRUE(stage);
+
+    std::vector<GfVec3f> colors;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        if (UsdAttribute color = prim.GetAttribute(TfToken("inputs:color"))) {
+            GfVec3f value;
+            ASSERT_TRUE(color.Get(&value));
+            colors.push_back(value);
+        }
+    }
+    ASSERT_EQ(colors.size(), 2u);
+    EXPECT_EQ(std::count(colors.begin(), colors.end(), GfVec3f(1.0f, 1.0f, 1.0f)), 1);
+    EXPECT_EQ(std::count(colors.begin(), colors.end(), GfVec3f(1.0f, 0.0f, 0.0f)), 1);
+}
+
 // glTF import must author an extent on each mesh so downstream UsdGeomBBoxCache queries are
 // O(1) rather than re-deriving bounds from every vertex. The authored extent must equal the
 // bounds of the mesh points.

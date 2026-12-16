@@ -3943,6 +3943,8 @@ importLights(ImportGltfContext& ctx)
         auto [lightIndex, light] = ctx.usd->addLight();
 
         light.displayName = gltfLight.name;
+        // KHR_lights_punctual defaults an omitted color to white
+        light.color = GfVec3f(1.0f);
         if (gltfLight.color.size() >= 3) {
             light.color[0] = gltfLight.color[0];
             light.color[1] = gltfLight.color[1];
