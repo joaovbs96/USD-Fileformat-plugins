@@ -10,6 +10,8 @@ OF ANY KIND, either express or implied. See the License for the specific languag
 governing permissions and limitations under the License.
 */
 #include <common_gtest_args.h>
+#include <common_gtest_fs.h>
+#include <fileformatutils/layerRead.h>
 #include <fileformatutils/test.h>
 #include <gtest/gtest.h>
 #include <pxr/usd/ar/asset.h>
@@ -25,4 +27,46 @@ TEST(OBJSanityTests, LoadCube)
 {
     UsdStageRefPtr stage = openAssetStage(assetDir + "SanityCube.obj");
     ASSERT_TRUE(stage);
+}
+
+// An MTL keyword must not match the start of a longer one: "d" is not "disp" or "decal", and the
+// "-t" map option is not "-texres".
+TEST(OBJSanityTests, MtlKeywordsMatchWholeWords)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeSolidPng(tmp.path / "checker.png", 2, 2, GfVec4f(1.0f, 0.0f, 0.0f, 1.0f));
+    writeFile(tmp.path / "keywords.mtl",
+              "newmtl m\n"
+              "Kd 0.8 0.8 0.8\n"
+              "map_Kd -texres 512 checker.png\n"
+              "d 0.5\n"
+              "disp checker.png\n"
+              "decal checker.png\n");
+    writeFile(tmp.path / "keywords.obj",
+              "mtllib keywords.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "vt 0 0\nvt 1 0\nvt 0 1\n"
+              "usemtl m\n"
+              "f 1/1 2/2 3/3\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "keywords.obj").string());
+    ASSERT_TRUE(stage);
+
+    UsdData imported;
+    ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+    EXPECT_TRUE(findTexturedBaseColor(imported));
+
+    float opacity = -1.0f;
+    for (const OpenPbrMaterial& m : imported.openPbrMaterials) {
+        if (m.geometry_opacity.value.IsHolding<float>()) {
+            opacity = m.geometry_opacity.value.UncheckedGet<float>();
+        }
+    }
+    for (const Material& m : imported.materials) {
+        if (m.opacity.value.IsHolding<float>()) {
+            opacity = m.opacity.value.UncheckedGet<float>();
+        }
+    }
+    EXPECT_FLOAT_EQ(opacity, 0.5f);
 }

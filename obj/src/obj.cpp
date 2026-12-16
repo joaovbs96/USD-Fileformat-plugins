@@ -488,6 +488,12 @@ checkWord(const char*& p, const char* end, const std::string& word)
             return false;
         }
     }
+    // A keyword must not continue into a longer one, so that "d" does not match "disp" or
+    // "decal", and "-t" does not match "-texres"
+    if (std::isalnum(static_cast<unsigned char>(word.back())) &&
+        (std::isalnum(static_cast<unsigned char>(*q)) || *q == '_')) {
+        return false;
+    }
     p = q;
     return true;
 }
