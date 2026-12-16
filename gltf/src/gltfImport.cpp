@@ -3222,6 +3222,23 @@ importMeshes(ImportGltfContext& ctx)
                 if (static_cast<int>(ctx.gltf->materials.size()) > primitive.material) {
                     mesh.material = primitive.material;
                     mesh.doubleSided = ctx.gltf->materials[primitive.material].doubleSided;
+
+                    // glTF multiplies the base color by COLOR_0, and the alpha by its alpha unless
+                    // the material is opaque
+                    const bool multiplyColor = !color.empty();
+                    const bool multiplyOpacity =
+                      !opacity.empty() &&
+                      ctx.gltf->materials[primitive.material].alphaMode != "OPAQUE";
+                    const size_t materialIndex = primitive.material;
+                    if (materialIndex < ctx.usd->openPbrMaterials.size()) {
+                        OpenPbrMaterial& m = ctx.usd->openPbrMaterials[materialIndex];
+                        m.multiplyDisplayColor |= multiplyColor;
+                        m.multiplyDisplayOpacity |= multiplyOpacity;
+                    } else if (materialIndex < ctx.usd->materials.size()) {
+                        Material& m = ctx.usd->materials[materialIndex];
+                        m.multiplyDisplayColor |= multiplyColor;
+                        m.multiplyDisplayOpacity |= multiplyOpacity;
+                    }
                 } else {
                     TF_WARN("Encountered GLTF primitive with an out of bounds material index %d\n",
                             primitive.material);

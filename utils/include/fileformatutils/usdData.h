@@ -446,6 +446,12 @@ struct USDFFUTILS_API Material
     // export
     bool isUnlit = false;
 
+    // glTF multiplies the base color by the COLOR_0 vertex color, and the alpha by its alpha unless
+    // the material is opaque. These flags multiply the base color and the opacity by the
+    // displayColor and displayOpacity primvars, which default to 1 on meshes without them.
+    bool multiplyDisplayColor = false;
+    bool multiplyDisplayOpacity = false;
+
     Input useSpecularWorkflow;
     Input diffuseColor;
     Input emissiveColor;
@@ -601,6 +607,12 @@ struct USDFFUTILS_API OpenPbrMaterial
     // keep this information, and store it as metadata in the file, so we can convert it back on
     // export
     bool isUnlit = false;
+
+    // glTF multiplies the base color by the COLOR_0 vertex color, and the alpha by its alpha unless
+    // the material is opaque. These flags multiply the base color and the opacity by the
+    // displayColor and displayOpacity primvars, which default to 1 on meshes without them.
+    bool multiplyDisplayColor = false;
+    bool multiplyDisplayOpacity = false;
 
     // Pass-through attributes, keyed by namespaced attribute name. Entries with an invalid name,
     // a type mismatch, or a name the writer already authored on the prim are skipped.

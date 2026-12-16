@@ -340,6 +340,108 @@ TEST(GlTFSanityTests, ImportExtFuzz)
     EXPECT_NEAR(fuzzRoughness, 0.6f, 1e-5f);
 }
 
+// COLOR_0 multiplies the base color, and its alpha multiplies the alpha unless the material is
+// opaque. The OpenPBR network multiplies by the displayColor and displayOpacity primvars, which
+// default to 1, so a material shared with a primitive without COLOR_0 still renders correctly.
+TEST(GlTFSanityTests, ImportVertexColorMultipliesMaterial)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const float data[] = { 0, 0, 0, 1,    0, 0, 0, 1,    0,               // POSITION
+                           1, 0, 0, 0.5f, 0, 1, 0, 0.5f, 0, 0, 1, 0.5f }; // COLOR_0
+    writeFile(tmp.path / "vertex_color.bin",
+              std::string(reinterpret_cast<const char*>(data), sizeof(data)));
+    writeFile(tmp.path / "vertex_color.gltf", R"({
+        "asset": { "version": "2.0" },
+        "buffers": [ { "uri": "vertex_color.bin", "byteLength": 84 } ],
+        "bufferViews": [ { "buffer": 0, "byteLength": 36 },
+                         { "buffer": 0, "byteOffset": 36, "byteLength": 48 } ],
+        "accessors": [ { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                         "min": [ 0, 0, 0 ], "max": [ 1, 1, 0 ] },
+                       { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC4" } ],
+        "materials": [ { "name": "Blend", "alphaMode": "BLEND",
+                         "pbrMetallicRoughness": { "baseColorFactor": [ 0.5, 0.5, 0.5, 1 ] } },
+                       { "name": "Opaque" } ],
+        "meshes": [ { "primitives": [
+            { "attributes": { "POSITION": 0, "COLOR_0": 1 }, "material": 0 },
+            { "attributes": { "POSITION": 0 }, "material": 0 },
+            { "attributes": { "POSITION": 0, "COLOR_0": 1 }, "material": 1 } ] } ],
+        "nodes": [ { "mesh": 0 } ],
+        "scenes": [ { "nodes": [ 0 ] } ],
+        "scene": 0
+    })");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "vertex_color.gltf").string());
+    ASSERT_TRUE(stage);
+
+    UsdPrim blend = getOpenPbrSurfacePrim(stage, "/vertex_color/Materials/Blend");
+    UsdPrim opaque = getOpenPbrSurfacePrim(stage, "/vertex_color/Materials/Opaque");
+    if (!blend || !opaque) {
+        GTEST_SKIP() << "OpenPBR surface shader not present (non-OpenPBR mode?)";
+    }
+
+    // Returns the shader connected to an input, or an invalid shader.
+    auto source = [](const UsdShadeShader& shader, const char* name) {
+        UsdShadeInput input = shader.GetInput(TfToken(name));
+        UsdShadeShader result;
+        if (input) {
+            for (const UsdShadeConnectionSourceInfo& info : input.GetConnectedSources()) {
+                result = UsdShadeShader(info.source.GetPrim());
+            }
+        }
+        return result;
+    };
+    auto shaderId = [](const UsdShadeShader& shader) {
+        TfToken id;
+        if (shader) {
+            shader.GetShaderId(&id);
+        }
+        return id.GetString();
+    };
+    auto expectGeompropMultiply = [&](const UsdShadeShader& surface,
+                                      const char* inputName,
+                                      const std::string& multiplyId,
+                                      const std::string& geompropId,
+                                      const std::string& geomprop) {
+        SCOPED_TRACE(inputName);
+        const UsdShadeShader multiply = source(surface, inputName);
+        EXPECT_EQ(shaderId(multiply), multiplyId);
+        const UsdShadeShader reader = source(multiply, "in2");
+        EXPECT_EQ(shaderId(reader), geompropId);
+        std::string name;
+        EXPECT_TRUE(getShaderInput(reader.GetPrim(), "geomprop", &name));
+        EXPECT_EQ(name, geomprop);
+    };
+    expectGeompropMultiply(UsdShadeShader(blend),
+                           "base_color",
+                           "ND_multiply_color3",
+                           "ND_geompropvalue_color3",
+                           "displayColor");
+    expectGeompropMultiply(UsdShadeShader(blend),
+                           "geometry_opacity",
+                           "ND_multiply_float",
+                           "ND_geompropvalue_float",
+                           "displayOpacity");
+    expectGeompropMultiply(UsdShadeShader(opaque),
+                           "base_color",
+                           "ND_multiply_color3",
+                           "ND_geompropvalue_color3",
+                           "displayColor");
+    EXPECT_NE(shaderId(source(UsdShadeShader(opaque), "geometry_opacity")), "ND_multiply_float");
+
+    // Reading the material back sees through the multiply to the base color factor
+    UsdData imported;
+    ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+    ASSERT_EQ(imported.openPbrMaterials.size(), 2u);
+    for (const OpenPbrMaterial& material : imported.openPbrMaterials) {
+        if (material.name == "Blend") {
+            GfVec3f baseColor;
+            ASSERT_TRUE(getInputValue(material.base_color, &baseColor));
+            EXPECT_EQ(baseColor, GfVec3f(0.5f));
+        }
+    }
+}
+
 // KHR_materials_iridescence: maps to the OpenPBR thin-film lobe.
 // iridescenceThicknessMaximum is converted from nanometers to micrometers (×0.001).
 TEST(GlTFSanityTests, ImportExtIridescence)

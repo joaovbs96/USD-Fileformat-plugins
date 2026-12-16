@@ -140,6 +140,8 @@ governing permissions and limitations under the License.
     (ND_UsdUVTexture_23) \
     (ND_displacement_float) \
     (ND_geompropvalue_vector2) \
+    (ND_geompropvalue_color3) \
+    (ND_geompropvalue_float) \
     (geomprop) \
     (periodic) \
     (clamp) \
