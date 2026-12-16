@@ -208,6 +208,18 @@ importEmissive(const ObjMaterial& m,
     }
 }
 
+// A map_d is read through its alpha channel when the image has one, unless -imfchan names a
+// channel. Exporters store cutout opacity in the alpha of the color texture, whose other channels
+// carry color.
+const TfToken&
+importMapDChannel(const ObjMap& map)
+{
+    if (!map.channelSet && map.imageChannels == 4) {
+        return AdobeTokens->a;
+    }
+    return importChannel(map.channel);
+}
+
 bool
 importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
 {
@@ -286,8 +298,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 // mapOpacity is a mdl driven map and is a gray scale texture, it can always be read
                 // via the red channel
                 if (!importMaterialProperty(m.mapOpacity, opacity, AdobeTokens->r, m.d, 1.0f)) {
-                    importMaterialProperty(
-                      m.mapD, opacity, importChannel(m.mapD.channel), m.d, 1.0f);
+                    importMaterialProperty(m.mapD, opacity, importMapDChannel(m.mapD), m.d, 1.0f);
                 }
 
                 inputTranslator.translateNormals(bump, normal, um.geometry_normal);
@@ -355,8 +366,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 // mapOpacity is a mdl driven map and is a gray scale texture, it can always be read
                 // via the red channel
                 if (!importMaterialProperty(m.mapOpacity, opacity, AdobeTokens->r, m.d, 1.0f)) {
-                    importMaterialProperty(
-                      m.mapD, opacity, importChannel(m.mapD.channel), m.d, 1.0f);
+                    importMaterialProperty(m.mapD, opacity, importMapDChannel(m.mapD), m.d, 1.0f);
                 }
 
                 inputTranslator.translateNormals(bump, normal, um.normal);

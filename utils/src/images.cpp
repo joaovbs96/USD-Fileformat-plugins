@@ -721,6 +721,18 @@ imageResample(const Image& in, int width, int height, Image& out, ImageWrap wrap
     return true;
 }
 
+int
+getImageChannelCount(const std::string& filename)
+{
+    std::unique_ptr<OIIO::ImageInput> input = OIIO::ImageInput::open(filename);
+    if (!input) {
+        return 0;
+    }
+    const int channels = input->spec().nchannels;
+    input->close();
+    return channels;
+}
+
 void
 imageWrite(const adobe::usd::ImageAsset& image, const std::string& filename, bool overwrite)
 {

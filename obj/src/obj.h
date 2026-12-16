@@ -56,6 +56,8 @@ struct ObjMap
     bool clamp = false;
     // The channel selection is only used by bump and scalar channels
     ObjMapChannel channel = ObjMapChannelL;
+    bool channelSet = false; // an -imfchan option was given
+    int imageChannels = 0;   // number of channels of the image file, 0 if unknown
     float base = 0.0f;
     float gain = 1.0f;
     PXR_NS::GfVec3f origin = PXR_NS::GfVec3f(0.0f);

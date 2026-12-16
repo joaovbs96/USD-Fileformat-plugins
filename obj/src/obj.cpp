@@ -40,6 +40,7 @@ governing permissions and limitations under the License.
 #include <cstdio>
 #include <fast_float/fast_float.h>
 #include <fileformatutils/common.h>
+#include <fileformatutils/images.h>
 #include <fileformatutils/pathUtils.h>
 #include <fmt/compile.h>
 #include <fmt/format.h>
@@ -1431,6 +1432,7 @@ readObjMtl(Obj& obj,
                           mapName.c_str());
                         break;
                     }
+                    map.channelSet = true;
                 } else if (checkWord(p, end, mm)) {
                     if (!nextFloat(p, end, map.base) | !nextFloat(p, end, map.gain)) {
                         TF_WARN("MTL parsing error on line %d, for %s: -mm expects 2 floats",
@@ -1562,6 +1564,9 @@ readObjMtl(Obj& obj,
                 readMap(p, end, mapKe, m->mapKe);
             } else if (checkWord(p, end, mapD)) {
                 readMap(p, end, mapD, m->mapD);
+                if (m->mapD.defined && !m->mapD.channelSet) {
+                    m->mapD.imageChannels = getImageChannelCount(parentPath + m->mapD.filename);
+                }
             } else if (checkWord(p, end, mapPr)) {
                 readMap(p, end, mapPr, m->mapRoughness);
             } else if (checkWord(p, end, mapPm)) {
