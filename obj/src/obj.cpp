@@ -429,6 +429,7 @@ nextOnOrOff(const char*& p, const char* end, bool& isOn)
 {
     std::string s;
     nextText(p, end, s);
+    p += s.size();
     std::for_each(s.begin(), s.end(), [](char& c) { c = std::tolower(c); });
     if (s == "on") {
         isOn = true;
@@ -446,6 +447,7 @@ nextChannel(const char*& p, const char* end, ObjMapChannel& channel)
 {
     std::string s;
     nextText(p, end, s);
+    p += s.size();
     std::for_each(s.begin(), s.end(), [](char& c) { c = std::tolower(c); });
     if (s.size() == 1) {
         char c = s[0];
