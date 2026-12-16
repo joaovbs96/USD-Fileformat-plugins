@@ -1350,6 +1350,7 @@ readObjMtl(Obj& obj,
     static std::string ks = "ks";
     static std::string ke = "ke";
     static std::string tf = "tf";
+    static std::string tr = "tr";
     static std::string illum = "illum";
     static std::string d = "d";
     static std::string ns = "ns";
@@ -1490,6 +1491,8 @@ readObjMtl(Obj& obj,
     w.Start();
     ObjMaterialLibrary& materialLibrary = obj.libraries[i];
     ObjMaterial* m = nullptr;
+    // d takes precedence over Tr when a material has both, whatever their order
+    bool hasD = false;
     const char* p = data.data();
     const char* end = data.data() + data.size();
     while (p < end - 2) { // -2 ensures at least 2 characters per line
@@ -1500,6 +1503,7 @@ readObjMtl(Obj& obj,
             nextSpacedText(p, end, materialName);
             m = getMaterial(obj, materialMap, materialName);
             m->defined = true;
+            hasD = false;
         } else if (m && !m->mdlDefined) { // mdl material has preference
             // TODO replace switching with a map
             if (checkWord(p, end, ka)) {
@@ -1522,6 +1526,22 @@ readObjMtl(Obj& obj,
                 if (!nextFloat3(p, end, m->tf)) {
                     TF_WARN("MTL parsing error on line %d, after Tf: expected 3 floats", line);
                 }
+            } else if (checkWord(p, end, tr)) {
+                GfVec3f value;
+                if (!nextFloat(p, end, value[0])) {
+                    TF_WARN("MTL parsing error on line %d, after Tr: expected 1 or 3 floats", line);
+                } else if (!nextFloat(p, end, value[1])) {
+                    // A single value is the transparency
+                    if (!hasD) {
+                        m->d = 1.0f - value[0];
+                    }
+                } else if (nextFloat(p, end, value[2])) {
+                    // Older versions of this plugin wrote the transmission filter as Tr
+                    TF_WARN("MTL line %d: Tr with 3 values is read as Tf", line);
+                    m->tf = value;
+                } else {
+                    TF_WARN("MTL parsing error on line %d, after Tr: expected 1 or 3 floats", line);
+                }
             } else if (checkWord(p, end, illum)) {
                 if (!nextInteger(p, end, m->illum)) {
                     TF_WARN("MTL parsing error on line %d, after illum: expected integer", line);
@@ -1529,6 +1549,8 @@ readObjMtl(Obj& obj,
             } else if (checkWord(p, end, d)) {
                 if (!nextFloat(p, end, m->d)) {
                     TF_WARN("MTL parsing error on line %d, after d: expected float", line);
+                } else {
+                    hasD = true;
                 }
             } else if (checkWord(p, end, ns)) {
                 if (!nextFloat(p, end, m->ns)) {
