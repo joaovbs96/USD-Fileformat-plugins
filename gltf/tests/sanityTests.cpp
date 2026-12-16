@@ -22,6 +22,7 @@ governing permissions and limitations under the License.
 #include <pxr/base/gf/range3f.h>
 #include <pxr/base/gf/vec3d.h>
 #include <pxr/base/gf/vec3f.h>
+#include <pxr/base/tf/pathUtils.h>
 #include <pxr/usd/ar/asset.h>
 #include <pxr/usd/ar/packageUtils.h>
 #include <pxr/usd/ar/resolver.h>
@@ -443,6 +444,65 @@ TEST(GlTFSanityTests, ExportCoatAdvanced)
     EXPECT_NE(json.find("\"KHR_materials_coat\""), std::string::npos)
       << "KHR_materials_coat should be present for advanced coat data (coatIor=1.8, "
          "coatDarkeningFactor=1.0)";
+}
+
+// KHR_texture_basisu: the KTX2 source of a texture is preferred over its fallback source and is
+// passed through undecoded, also when it is the only source.
+TEST(GlTFSanityTests, ImportKtx2TextureSource)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    // The KTX2 file identifier followed by an empty header: enough to check the bytes that are
+    // passed through, as the importer does not decode the image.
+    std::string ktx2("\xABKTX 20\xBB\r\n\x1A\n", 12);
+    ktx2.resize(80, '\0');
+    {
+        std::ofstream file(tmp.path / "base.ktx2", std::ios::binary);
+        file.write(ktx2.data(), static_cast<std::streamsize>(ktx2.size()));
+    }
+    writeSolidPng(tmp.path / "base.png", 2, 2, GfVec4f(1.0f, 0.0f, 0.0f, 1.0f));
+
+    for (const char* textureJson :
+         { R"({ "extensions": { "KHR_texture_basisu": { "source": 1 } } })",
+           R"({ "source": 0, "extensions": { "KHR_texture_basisu": { "source": 1 } } })" }) {
+        SCOPED_TRACE(textureJson);
+        const std::filesystem::path gltfPath = tmp.path / "ktx2.gltf";
+        writeFile(gltfPath,
+                  std::string(R"({
+  "asset": { "version": "2.0" },
+  "extensionsUsed": [ "KHR_texture_basisu" ],
+  "materials": [ { "name": "Textured",
+                   "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } } ],
+  "textures": [ )") +
+                    textureJson + R"( ],
+  "images": [ { "uri": "base.png" }, { "uri": "base.ktx2", "mimeType": "image/ktx2" } ]
+})");
+        UsdStageRefPtr stage = openAssetStage(gltfPath.string());
+        ASSERT_TRUE(stage);
+
+        UsdData imported;
+        ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+        const Input* input = findTexturedBaseColor(imported);
+        ASSERT_TRUE(input);
+        ASSERT_GE(input->image, 0);
+        const ImageAsset& image = imported.images[input->image];
+        EXPECT_EQ(TfGetExtension(image.uri), "ktx2");
+        EXPECT_EQ(image.format, ImageFormatKtx2);
+        EXPECT_EQ(std::string(image.image.begin(), image.image.end()), ktx2);
+
+        // Export writes the KTX2 image back as the KHR_texture_basisu source
+        const std::filesystem::path exportPath = tmp.path / "exported.gltf";
+        ASSERT_TRUE(stage->Export(exportPath.string()));
+        const nlohmann::json exported = parseExportedGltf(exportPath.string());
+        ASSERT_TRUE(exported.contains("textures"));
+        const nlohmann::json& texture = exported.at("textures").at(0);
+        EXPECT_FALSE(texture.contains("source"));
+        const int source = texture.at("extensions").at("KHR_texture_basisu").at("source");
+        EXPECT_EQ(exported.at("images").at(source).at("mimeType"), "image/ktx2");
+        const nlohmann::json& required = exported.at("extensionsRequired");
+        EXPECT_EQ(std::count(required.begin(), required.end(), "KHR_texture_basisu"), 1);
+    }
 }
 
 // KHR_materials_diffuse_roughness export round-trip.

@@ -108,7 +108,7 @@ During material import, the ASM shading model is used as an intermediate transpo
 | KHR_materials_volume |✅|
 | KHR_materials_volume_scatter |✅|Legacy draft; Supported only for import. Export uses KHR_materials_scatter|
 | KHR_mesh_quantization |❌|
-| KHR_texture_basisu |❌|
+| KHR_texture_basisu |✅|The KTX2 image is preferred over the fallback image and passed through undecoded; decoding it is left to the image reader|
 | KHR_texture_transform |✅|Converted to the UsdTransform2d convention, accounting for the flipped V coordinate. See [UV transform conventions](../utils/README.md#uv-transform-conventions)|
 | KHR_xmp_json_ld |❌|
 | EXT_mesh_gpu_instancing |❌|

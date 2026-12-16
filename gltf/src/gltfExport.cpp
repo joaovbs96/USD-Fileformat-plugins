@@ -2231,6 +2231,7 @@ isSupportedGLTFImageFormat(const adobe::usd::ImageFormat format)
         case ImageFormatJpg:
         case ImageFormatBmp:
         case ImageFormatWebp:
+        case ImageFormatKtx2:
             return true;
         default:
             return false;
@@ -2900,6 +2901,17 @@ exportMaterials(ExportGltfContext& ctx)
             ctx.extensionsUsed.insert("EXT_texture_webp");
             ctx.extensionsRequired.insert("EXT_texture_webp");
         }
+        if (ui->format == ImageFormatKtx2) {
+            // A KTX2 image can only be the KHR_texture_basisu source of a texture
+            for (tinygltf::Texture& texture : ctx.gltf->textures) {
+                if (texture.source == static_cast<int>(i)) {
+                    ExtMap basisuExt;
+                    basisuExt["source"] = tinygltf::Value(static_cast<int>(i));
+                    addExtension(ctx, texture.extensions, "KHR_texture_basisu", basisuExt, true);
+                    texture.source = -1;
+                }
+            }
+        }
 
         ImageAsset convertedImage;
         if (!isSupportedGLTFImageFormat(ui->format)) {
@@ -2922,6 +2934,9 @@ exportMaterials(ExportGltfContext& ctx)
                     break;
                 case ImageFormatWebp:
                     gi.mimeType = "image/webp";
+                    break;
+                case ImageFormatKtx2:
+                    gi.mimeType = "image/ktx2";
                     break;
                 default:
                     gi.mimeType = "image/png";
