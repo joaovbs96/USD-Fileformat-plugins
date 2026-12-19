@@ -699,8 +699,14 @@ writeGltfPbrMaterials(const tinygltf::Model& gltf,
                                     .AppendChild(defaultPrim.UncheckedGet<TfToken>())
                                     .AppendChild(TfToken("Materials"));
 
-    for (size_t i = 0; i < gltf.materials.size(); ++i) {
-        const tinygltf::Material& material = gltf.materials[i];
+    // Materials past the glTF ones are the importer's default material, which the glTF spec
+    // defines as an empty material
+    const tinygltf::Material defaultMaterial;
+    const size_t materialCount =
+      std::max({ gltf.materials.size(), usd.materials.size(), usd.openPbrMaterials.size() });
+    for (size_t i = 0; i < materialCount; ++i) {
+        const tinygltf::Material& material =
+          i < gltf.materials.size() ? gltf.materials[i] : defaultMaterial;
         const std::string& name = !usd.materials.empty() && i < usd.materials.size()
                                     ? usd.materials[i].name
                                   : i < usd.openPbrMaterials.size() ? usd.openPbrMaterials[i].name
