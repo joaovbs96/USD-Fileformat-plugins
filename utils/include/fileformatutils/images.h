@@ -128,6 +128,12 @@ imageResample(const Image& in,
               ImageWrap wrapT = ImageWrap::Clamp);
 
 /// \ingroup utils_materials
+/// \brief Returns the number of channels of the image file \p filename by reading only its header,
+/// or 0 if it can't be read.
+USDFFUTILS_API int
+getImageChannelCount(const std::string& filename);
+
+/// \ingroup utils_materials
 /// \brief Writes the ImageAsset object to file. Used for debugging.
 USDFFUTILS_API void
 imageWrite(const ImageAsset& image, const std::string& filename, bool overwrite = false);
