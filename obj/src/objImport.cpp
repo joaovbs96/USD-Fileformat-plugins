@@ -78,6 +78,14 @@ importChannel(ObjMapChannel channel)
     return AdobeTokens->r;
 }
 
+// Exporters often write Ni 1 (or 0) for an index of refraction that was never set. An index of 1 or
+// less does not refract, so treat it as unset and keep the default.
+float
+unsetIfNoRefraction(float ni)
+{
+    return ni > 1.0001f ? ni : -1.0f;
+}
+
 GfVec4f
 makeVec4f(float value)
 {
@@ -280,7 +288,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 }
                 importMaterialProperty(m.norm, normal, AdobeTokens->rgb, GfVec3f(-1));
                 importMaterialProperty(m.bump, bump, importChannel(m.bump.channel), -1);
-                importMaterialProperty(ObjMap(), ior, TfToken(), m.ni, 1.5f);
+                importMaterialProperty(ObjMap(), ior, TfToken(), unsetIfNoRefraction(m.ni), 1.5f);
                 importMaterialProperty(ObjMap(), sheen, TfToken(), m.sheen);
                 importMaterialProperty(ObjMap(), clearcoat, TfToken(), m.clearcoat);
                 importMaterialProperty(
@@ -365,7 +373,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 }
                 importMaterialProperty(m.norm, normal, AdobeTokens->rgb, GfVec3f(-1));
                 importMaterialProperty(m.bump, bump, importChannel(m.bump.channel), -1);
-                importMaterialProperty(ObjMap(), ior, TfToken(), m.ni, 1.5f);
+                importMaterialProperty(ObjMap(), ior, TfToken(), unsetIfNoRefraction(m.ni), 1.5f);
                 importMaterialProperty(ObjMap(), clearcoat, TfToken(), m.clearcoat);
                 importMaterialProperty(
                   ObjMap(), clearcoatRoughness, TfToken(), m.clearcoatRoughness);
