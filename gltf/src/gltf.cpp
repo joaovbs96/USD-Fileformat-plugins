@@ -13,6 +13,7 @@ governing permissions and limitations under the License.
 #include "debugCodes.h"
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <exception>
 #include <fileformatutils/common.h>
 #include <fileformatutils/neuralAssetsHelper.h>
@@ -20,6 +21,7 @@ governing permissions and limitations under the License.
 #include <fstream>
 #include <iostream>
 #include <limits>
+#include <pxr/base/gf/math.h>
 #include <pxr/base/tf/fileUtils.h>
 #include <pxr/base/tf/pathUtils.h>
 #include <pxr/base/tf/stringUtils.h>
@@ -429,6 +431,17 @@ computeMinMax(const PXR_NS::VtArray<PXR_NS::GfVec3f>& values,
         maxValues[1] = std::max(maxValues[1], value[1]);
         maxValues[2] = std::max(maxValues[2], value[2]);
     }
+}
+
+float
+distantLightSizeFactor(float angleDegrees)
+{
+    const double maxAngle = std::clamp(GfDegreesToRadians(angleDegrees) / 2.0, 0.0, M_PI);
+    if (maxAngle <= 0.0) {
+        return 1.0f;
+    }
+    const double sin2 = std::sin(maxAngle) * std::sin(maxAngle);
+    return static_cast<float>(maxAngle <= M_PI / 2.0 ? sin2 * M_PI : (2.0 - sin2) * M_PI);
 }
 
 void
