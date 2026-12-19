@@ -398,6 +398,8 @@ getFormat(const std::string& extension)
         return ImageFormatWebp;
     else if (s == "hdr")
         return ImageFormatHdr;
+    else if (s == "ktx2")
+        return ImageFormatKtx2;
     else
         TF_WARN("getFormat for unsupported extension '%s'", extension.c_str());
     return ImageFormatUnknown;
@@ -425,6 +427,8 @@ getFormatExtension(ImageFormat format)
             return "webp";
         case ImageFormatHdr:
             return "hdr";
+        case ImageFormatKtx2:
+            return "ktx2";
         case ImageFormatUnknown:
         default:
             TF_WARN("getFormatExtension for unknown extension");
@@ -477,6 +481,8 @@ getFormatFromMimeType(std::string_view mime)
         { ImageFormatTiff, "image/tif" },
 
         { ImageFormatWebp, "image/webp" },
+
+        { ImageFormatKtx2, "image/ktx2" },
     };
 
     for (const auto& [format, mimeType] : kFormatMimeTypes) {

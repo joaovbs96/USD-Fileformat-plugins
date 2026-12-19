@@ -522,6 +522,20 @@ importWebPTextureSource(const tinygltf::ExtensionMap& extensions, int* imageInde
     return false;
 }
 
+bool
+importBasisuTextureSource(const tinygltf::ExtensionMap& extensions, int* imageIndex)
+{
+    if (auto extIt = extensions.find("KHR_texture_basisu"); extIt != extensions.end()) {
+        const tinygltf::Value& basisuExt = extIt->second;
+        if (const tinygltf::Value& sourceVal = basisuExt.Get("source"); sourceVal.IsInt()) {
+            *imageIndex = sourceVal.GetNumberAsInt();
+            return true;
+        }
+    }
+
+    return false;
+}
+
 int
 importImage(ImportGltfContext& ctx,
             int textureIndex,
@@ -546,6 +560,9 @@ importImage(ImportGltfContext& ctx,
     auto [usdImageIndex, usdImage] = ctx.usd->addImage();
     const tinygltf::Texture& texture = ctx.gltf->textures[textureIndex];
     int imageIndex = texture.source;
+    // A KTX2 image is preferred over the fallback source. It is passed through undecoded, so
+    // reading it is left to the consumer of the texture.
+    importBasisuTextureSource(texture.extensions, &imageIndex);
     if (imageIndex < 0) {
         importWebPTextureSource(texture.extensions, &imageIndex);
     }
@@ -591,6 +608,9 @@ importImage(ImportGltfContext& ctx,
     } else if (uriExtension == "webp" || image.mimeType == "image/webp") {
         usdImage.format = ImageFormatWebp;
         usdImage.uri += ".webp";
+    } else if (uriExtension == "ktx2" || image.mimeType == "image/ktx2") {
+        usdImage.format = ImageFormatKtx2;
+        usdImage.uri += ".ktx2";
     } else {
         TF_DEBUG_MSG(
           FILE_FORMAT_GLTF, "Could not read image with extension %s\n", uriExtension.c_str());
@@ -4657,7 +4677,7 @@ static const std::set<std::string> supportedExtension = {
     "KHR_materials_variants",
     "KHR_materials_volume",
     "KHR_mesh_quantization",
-    // "KHR_texture_basisu",
+    "KHR_texture_basisu",
     "KHR_texture_transform",
     // "KHR_xmp_json_ld",
     // "EXT_mesh_gpu_instancing",

@@ -336,6 +336,7 @@ enum USDFFUTILS_API ImageFormat
     ImageFormatTiff,
     ImageFormatWebp,
     ImageFormatHdr,
+    ImageFormatKtx2,
 };
 
 struct USDFFUTILS_API ImageAsset
