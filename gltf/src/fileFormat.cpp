@@ -14,6 +14,7 @@ governing permissions and limitations under the License.
 #include "gltf.h"
 #include "gltfExport.h"
 #include "gltfImport.h"
+#include "gltfMaterialX.h"
 
 // utils
 #include <fileformatutils/common.h>
@@ -43,6 +44,25 @@ TF_DEFINE_PUBLIC_TOKENS(UsdGltfFileFormatTokens, USDGLTF_FILE_FORMAT_TOKENS);
 TF_REGISTRY_FUNCTION(TfType)
 {
     SDF_DEFINE_FILE_FORMAT(UsdGltfFileFormat, SdfFileFormat);
+}
+
+namespace {
+
+// Writes the gltf_pbr networks of the glTF materials into layerData, with texture paths authored
+// like writeLayer authors them.
+void
+_writeGltfPbr(const GltfData& data,
+              const SdfLayer& layer,
+              const tinygltf::Model& gltf,
+              const UsdData& usd,
+              const std::unordered_map<int, int>& textureImages,
+              SdfAbstractDataRefPtr& layerData)
+{
+    const std::string srcAssetFilename =
+      data.assetsPath.empty() ? TfAbsPath(layer.GetResolvedPath().GetPathString()) : std::string();
+    writeGltfPbrMaterials(gltf, usd, textureImages, srcAssetFilename, get_pointer(layerData));
+}
+
 }
 
 UsdGltfFileFormat::UsdGltfFileFormat()
@@ -169,15 +189,24 @@ UsdGltfFileFormat::Read(PXR_NS::SdfLayer* layer,
     options.importImages = true;
     options.importLights = data->importLights;
     options.computeBitangents = data->computeBitangents;
-    GUARD(importGltf(options, gltf, usd, resolvedPath), "Error translating glTF to USD\n");
+    std::unordered_map<int, int> textureImages;
+    GUARD(importGltf(options, gltf, usd, resolvedPath, &textureImages),
+          "Error translating glTF to USD\n");
 
     WriteLayerOptions layerOptions(*data);
     layerOptions.pruneJoints = false;
     layerOptions.animationTracks = data->animationTracks;
+    // The gltf_pbr network takes the mtlx surface output that OpenPBR would also use
+    if (data->writeGltfPbr) {
+        layerOptions.writeOpenPBR = false;
+    }
     std::string ext = isAscii ? "GLTF" : "GLB";
-    GUARD(
-      writeLayer(layerOptions, usd, layer, layerData, ext, DEBUG_TAG, SdfFileFormat::_SetLayerData),
-      "Error writing to the USD layer\n");
+    GUARD(writeLayer(layerOptions, usd, layer, layerData, ext, DEBUG_TAG),
+          "Error writing to the USD layer\n");
+    if (data->writeGltfPbr) {
+        _writeGltfPbr(*data, *layer, gltf, usd, textureImages, layerData);
+    }
+    _SetLayerData(layer, layerData);
 
     // Populate the GLTF resolver with the images we just parsed from the asset, so that we don't
     // have to open the asset again.
@@ -220,15 +249,23 @@ UsdGltfFileFormat::ReadFromString(SdfLayer* layer, const std::string& str) const
     options.importImages = true;
     options.importLights = data->importLights;
     options.computeBitangents = data->computeBitangents;
-    GUARD(importGltf(options, gltf, usd, ""), "Error translating glTF to USD\n");
+    std::unordered_map<int, int> textureImages;
+    GUARD(importGltf(options, gltf, usd, "", &textureImages), "Error translating glTF to USD\n");
 
     WriteLayerOptions layerOptions(*data);
     layerOptions.pruneJoints = false;
     layerOptions.animationTracks = data->animationTracks;
+    // The gltf_pbr network takes the mtlx surface output that OpenPBR would also use
+    if (data->writeGltfPbr) {
+        layerOptions.writeOpenPBR = false;
+    }
     std::string ext = isAscii ? "GLTF" : "GLB";
-    GUARD(
-      writeLayer(layerOptions, usd, layer, layerData, ext, DEBUG_TAG, SdfFileFormat::_SetLayerData),
-      "Error writing to the USD layer\n");
+    GUARD(writeLayer(layerOptions, usd, layer, layerData, ext, DEBUG_TAG),
+          "Error writing to the USD layer\n");
+    if (data->writeGltfPbr) {
+        _writeGltfPbr(*data, *layer, gltf, usd, textureImages, layerData);
+    }
+    _SetLayerData(layer, layerData);
 
     // Note, we can't populate the path resolver since we don't have an associated file
 

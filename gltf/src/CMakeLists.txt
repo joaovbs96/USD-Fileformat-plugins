@@ -24,6 +24,8 @@ PRIVATE
     "gltfExport.cpp"
     "gltfImport.h"
     "gltfImport.cpp"
+    "gltfMaterialX.h"
+    "gltfMaterialX.cpp"
     "gltfResolver.h"
     "gltfResolver.cpp"
     "gltfSpecGloss.h"

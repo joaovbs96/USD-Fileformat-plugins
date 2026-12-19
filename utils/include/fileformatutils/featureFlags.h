@@ -83,6 +83,11 @@ extern PXR_NS::TfEnvSetting<bool> USD_FILEFORMATS_WRITE_ASM;
 /// When true, OpenPBR / MaterialX material networks are written.
 extern PXR_NS::TfEnvSetting<bool> USD_FILEFORMATS_WRITE_OPENPBR;
 
+/// When true, glTF materials are written as MaterialX gltf_pbr networks. These take the mtlx
+/// surface output of the material, so OpenPBR is not written for glTF files then. Other formats
+/// ignore this setting.
+extern PXR_NS::TfEnvSetting<bool> USD_FILEFORMATS_WRITE_GLTFPBR;
+
 // ---------------------------------------------------------------------------
 // Native OpenPBR processing
 //
@@ -112,6 +117,11 @@ isNativeOpenPbrProcessingEnabled();
 /// issues.
 USDFFUTILS_API bool
 isWriteAsmEnabled();
+
+/// Returns true when USD_FILEFORMATS_WRITE_GLTFPBR is enabled. Use this instead of
+/// isFeatureEnabled(USD_FILEFORMATS_WRITE_GLTFPBR) to avoid Windows DLL symbol export issues.
+USDFFUTILS_API bool
+isWriteGltfPbrEnabled();
 
 /// Query whether a specific feature flag is enabled.
 /// Wraps TfGetEnvSetting for a consistent, readable call site.

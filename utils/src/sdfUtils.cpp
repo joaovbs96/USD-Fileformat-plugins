@@ -476,6 +476,7 @@ FileFormatDataBase::parseFromFileFormatArgs(const SdfLayer::FileFormatArguments&
     argReadBool(args, "writeUsdPreviewSurface", writeUsdPreviewSurface, debugTag);
     argReadBool(args, "writeASM", writeASM, debugTag);
     argReadBool(args, "writeOpenPBR", writeOpenPBR, debugTag);
+    argReadBool(args, "writeGltfPbr", writeGltfPbr, debugTag);
     argReadBool(args, "preserveExtraMaterialInfo", preserveExtraMaterialInfo, debugTag);
     argReadString(args, "assetsPath", assetsPath, debugTag);
 }
