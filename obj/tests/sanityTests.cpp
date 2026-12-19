@@ -503,3 +503,36 @@ TEST(OBJSanityTests, PhongMapsImportWithoutImageWarnings)
     }
     EXPECT_EQ(roughnessMaps, 1);
 }
+
+// With the group options that merge groups into one mesh, every material used by the groups gets
+// its own subset, as it does when the groups are kept as separate meshes.
+TEST(OBJSanityTests, CombinedGroupsKeepOneSubsetPerMaterial)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeFile(tmp.path / "groups.mtl", "newmtl a\nKd 1 0 0\nnewmtl b\nKd 0 0 1\n");
+    writeFile(tmp.path / "groups.obj",
+              "mtllib groups.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "g first\n"
+              "usemtl a\nf 1 2 3\n"
+              "usemtl b\nf 1 2 3\n"
+              "usemtl a\nf 1 2 3\n"
+              "g second\n"
+              "usemtl b\nf 1 2 3\n");
+    for (const char* option : { "combineGroups", "separateGroupsAsSubsets" }) {
+        UsdStageRefPtr stage =
+          openAssetStage((tmp.path / "groups.obj").string(), std::string("groupOptions=") + option);
+        ASSERT_TRUE(stage) << option;
+
+        UsdData imported;
+        ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+        ASSERT_EQ(imported.meshes.size(), 1u) << option;
+        const std::vector<Subset>& subsets = imported.meshes[0].subsets;
+        ASSERT_EQ(subsets.size(), 2u) << option;
+        EXPECT_NE(subsets[0].material, subsets[1].material) << option;
+        EXPECT_EQ(subsets[0].faces.size() + subsets[1].faces.size(), 4u) << option;
+        EXPECT_EQ(subsets[0].faces.size(), 2u) << option;
+    }
+}
