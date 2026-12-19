@@ -239,7 +239,8 @@ Mesh bounding box exported as min and max accessor bounds in glTF.
     The network is built from the glTF material itself, with the `gltf_pbr` surface and the `gltf_image` nodes of the
     MaterialX libraries, so glTF factors, texture transforms and the supported material extensions map one to one.
     It takes the `mtlx` surface output of the material, so OpenPBR is not written when it is enabled.
-    The environment variable `USD_FILEFORMATS_WRITE_GLTFPBR` sets the default.
+    The environment variable `USD_FILEFORMATS_WRITE_GLTFPBR` sets the default, and the build option
+    `USD_FILEFORMATS_DEFAULT_WRITE_GLTFPBR` sets the default of that variable.
 
 * `preserveExtraMaterialInfo`: Generate shading networks with extra data for transcoding. Default is `true`
     When this is enabled, the generated shading networks might contain extra inputs that are outside of the respective

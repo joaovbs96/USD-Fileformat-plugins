@@ -25,6 +25,10 @@ governing permissions and limitations under the License.
 #define USD_FILEFORMATS_DEFAULT_WRITE_OPENPBR true
 #endif
 
+#ifndef USD_FILEFORMATS_DEFAULT_WRITE_GLTFPBR
+#define USD_FILEFORMATS_DEFAULT_WRITE_GLTFPBR false
+#endif
+
 #ifndef USD_FILEFORMATS_DEFAULT_NATIVE_OPENPBR_PROCESSING
 #define USD_FILEFORMATS_DEFAULT_NATIVE_OPENPBR_PROCESSING true
 #endif
@@ -44,7 +48,7 @@ TF_DEFINE_ENV_SETTING(USD_FILEFORMATS_WRITE_OPENPBR,
                       "Write OpenPBR / MaterialX material networks by default");
 
 TF_DEFINE_ENV_SETTING(USD_FILEFORMATS_WRITE_GLTFPBR,
-                      false,
+                      (bool)(USD_FILEFORMATS_DEFAULT_WRITE_GLTFPBR),
                       "Write glTF materials as MaterialX gltf_pbr networks by default");
 
 TF_DEFINE_ENV_SETTING(USD_FILEFORMATS_NATIVE_OPENPBR_PROCESSING,
