@@ -168,6 +168,45 @@ TEST(GlTFSanityTests, ImportAuthorsMeshExtent)
     EXPECT_EQ(extent[1], expected.GetMax());
 }
 
+// Each imported Camera prim records the index of its glTF camera in customData, including when
+// several nodes use the same camera.
+TEST(GlTFSanityTests, ImportCameraIndexCustomData)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const std::filesystem::path gltfPath = tmp.path / "cameras.gltf";
+    writeFile(gltfPath, R"({
+  "asset": { "version": "2.0" },
+  "scene": 0,
+  "scenes": [ { "nodes": [ 0, 1, 2 ] } ],
+  "nodes": [
+    { "name": "Front", "camera": 1 },
+    { "name": "Side", "camera": 0 },
+    { "name": "Back", "camera": 1, "translation": [ 0, 0, -5 ] }
+  ],
+  "cameras": [
+    { "type": "perspective", "perspective": { "yfov": 0.8, "znear": 0.1, "zfar": 100 } },
+    { "type": "orthographic",
+      "orthographic": { "xmag": 1, "ymag": 1, "znear": 0.1, "zfar": 100 } }
+  ]
+})");
+    UsdStageRefPtr stage = openAssetStage(gltfPath.string());
+    ASSERT_TRUE(stage);
+
+    std::map<std::string, int> indices;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        if (prim.GetTypeName() == TfToken("Camera")) {
+            const VtValue index = prim.GetCustomDataByKey(TfToken("gltf:cameraIndex"));
+            ASSERT_TRUE(index.IsHolding<int>()) << prim.GetPath().GetString();
+            indices[prim.GetParent().GetName()] = index.UncheckedGet<int>();
+        }
+    }
+    ASSERT_EQ(indices.size(), 3u);
+    EXPECT_EQ(indices["Front"], 1);
+    EXPECT_EQ(indices["Side"], 0);
+    EXPECT_EQ(indices["Back"], 1);
+}
+
 // Regression: a Draco-compressed mesh (KHR_draco_mesh_compression) must import with geometry.
 // The accessor readers' security hardening centers on accessorDataFitsBufferView(), which only
 // applies to buffer-view-backed data. A Draco (or sparse) attribute accessor has no buffer view

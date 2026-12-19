@@ -119,6 +119,11 @@ importCameras(ImportGltfContext& ctx)
         Camera& usdCamera = ctx.usd->cameras[i];
         GfCamera& uCamera = usdCamera.camera;
         usdCamera.displayName = gCamera.name;
+        // Camera prims are named after their nodes and one camera can be used by several nodes,
+        // so the glTF camera index is kept, as the key path gltf:cameraIndex, to find a camera by
+        // its index in the file.
+        usdCamera.customProperties["gltf"] =
+          VtValue(VtDictionary{ { "cameraIndex", VtValue(static_cast<int>(i)) } });
         if (gCamera.type == "perspective") {
             uCamera.SetProjection(GfCamera::Perspective);
             uCamera.SetClippingRange(

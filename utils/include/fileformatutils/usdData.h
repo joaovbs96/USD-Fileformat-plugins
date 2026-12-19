@@ -150,6 +150,9 @@ struct USDFFUTILS_API Camera
     PXR_NS::GfCamera camera;
     float fov;
     float aspectRatio;
+
+    // Pass-through properties, authored verbatim into the camera prim's customData metadata.
+    PXR_NS::VtDictionary customProperties;
 };
 
 /// \ingroup utils_geometry
