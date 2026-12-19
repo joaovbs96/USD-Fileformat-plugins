@@ -300,7 +300,7 @@ Each representation can be toggled three ways, listed highest priority first:
    ```
    Available variables: `USD_FILEFORMATS_WRITE_USDPREVIEWSURFACE`, `USD_FILEFORMATS_WRITE_ASM`, `USD_FILEFORMATS_WRITE_OPENPBR`, `USD_FILEFORMATS_NATIVE_OPENPBR_PROCESSING`.
 
-   The glTF plugin can also write its materials as MaterialX `gltf_pbr` networks instead of OpenPBR, with the `writeGltfPbr` argument or `USD_FILEFORMATS_WRITE_GLTFPBR` (default off); see the glTF README.
+   The glTF plugin can also write its materials as MaterialX `gltf_pbr` networks instead of OpenPBR, with the `writeGltfPbr` argument, `USD_FILEFORMATS_WRITE_GLTFPBR` or `-DUSD_FILEFORMATS_DEFAULT_WRITE_GLTFPBR=ON` (default off); see the glTF README.
 3. **At build time**, via the compile-time defaults:
    ```
    -DUSD_FILEFORMATS_DEFAULT_WRITE_OPENPBR=OFF
