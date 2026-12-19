@@ -42,6 +42,7 @@ governing permissions and limitations under the License.
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <set>
 #include <sstream>
 
 #include <nlohmann/json.hpp>
@@ -122,6 +123,36 @@ TEST(GlTFSanityTests, ImportAuthorsMeshExtent)
     }
     EXPECT_EQ(extent[0], expected.GetMin());
     EXPECT_EQ(extent[1], expected.GetMax());
+}
+
+// When the file names its default scene, only that scene is imported. Without one, every scene is.
+TEST(GlTFSanityTests, ImportDefaultSceneOnly)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    auto importedNodes = [&](const std::string& fileName, const std::string& sceneProperty) {
+        const std::string gltf = R"({
+            "asset": { "version": "2.0" },
+            "nodes": [ { "name": "First" }, { "name": "Second" } ],
+            "scenes": [ { "nodes": [ 0 ] }, { "nodes": [ 1 ] } ])" +
+                                 sceneProperty + "}";
+        const std::filesystem::path path = tmp.path / fileName;
+        writeFile(path, gltf);
+        std::set<std::string> names;
+        UsdStageRefPtr stage = openAssetStage(path.string());
+        if (stage) {
+            for (const UsdPrim& prim : stage->Traverse()) {
+                names.insert(prim.GetName().GetString());
+            }
+        }
+        return names;
+    };
+    const std::set<std::string> defaultScene = importedNodes("default.gltf", R"(, "scene": 1)");
+    EXPECT_EQ(defaultScene.count("First"), 0u);
+    EXPECT_EQ(defaultScene.count("Second"), 1u);
+    const std::set<std::string> allScenes = importedNodes("all.gltf", "");
+    EXPECT_EQ(allScenes.count("First"), 1u);
+    EXPECT_EQ(allScenes.count("Second"), 1u);
 }
 
 // Regression: a Draco-compressed mesh (KHR_draco_mesh_compression) must import with geometry.
