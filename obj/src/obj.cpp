@@ -1376,6 +1376,8 @@ readObjMtl(Obj& obj,
     static std::string adobeGlow = "adobe_glow";
     static std::string blendu = "-blendu";
     static std::string blendv = "-blendv";
+    static std::string bm = "-bm";
+    static std::string boost = "-boost";
     static std::string cc = "-cc";
     static std::string clamp = "-clamp";
     static std::string imfchan = "-imfchan";
@@ -1451,6 +1453,20 @@ readObjMtl(Obj& obj,
                 } else if (checkWord(p, end, t)) {
                     if (!nextFloat3(p, end, map.turbulence)) {
                         TF_WARN("MTL parsing error on line %d, for %s: -t expects 3 floats",
+                                line,
+                                mapName.c_str());
+                        break;
+                    }
+                } else if (checkWord(p, end, bm)) {
+                    if (!nextFloat(p, end, map.bumpMultiplier)) {
+                        TF_WARN("MTL parsing error on line %d, for %s: -bm expects float",
+                                line,
+                                mapName.c_str());
+                        break;
+                    }
+                } else if (checkWord(p, end, boost)) {
+                    if (!nextFloat(p, end, map.boost)) {
+                        TF_WARN("MTL parsing error on line %d, for %s: -boost expects float",
                                 line,
                                 mapName.c_str());
                         break;
