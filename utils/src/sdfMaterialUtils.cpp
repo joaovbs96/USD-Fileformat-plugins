@@ -482,6 +482,18 @@ ShaderRegistry::ShaderRegistry()
     }, {
         { TfToken("outputs:out"), SdfValueTypeNames->Float2 }
     }}},
+    { MtlXTokens->ND_geompropvalue_color3, {{
+        { TfToken("inputs:geomprop"), SdfValueTypeNames->String },
+        { TfToken("inputs:default"), SdfValueTypeNames->Color3f }
+    }, {
+        { TfToken("outputs:out"), SdfValueTypeNames->Color3f }
+    }}},
+    { MtlXTokens->ND_geompropvalue_float, {{
+        { TfToken("inputs:geomprop"), SdfValueTypeNames->String },
+        { TfToken("inputs:default"), SdfValueTypeNames->Float }
+    }, {
+        { TfToken("outputs:out"), SdfValueTypeNames->Float }
+    }}},
     { MtlXTokens->ND_open_pbr_surface_surfaceshader, {{
         { TfToken("inputs:base_weight"), SdfValueTypeNames->Float },
         { TfToken("inputs:base_color"), SdfValueTypeNames->Color3f },

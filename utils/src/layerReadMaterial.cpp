@@ -300,6 +300,9 @@ readASMMaterial(ReadLayerContext& ctx, OpenPbrMaterial& material, const UsdShade
 // Scale (ND_multiply_float, ND_multiply_color3, ND_multiply_vector3) [OPTIONAL]
 //   |
 //   V
+// PrimvarMultiply (ND_multiply_float, ND_multiply_color3 with a ND_geompropvalue_* in2) [OPTIONAL]
+//   |
+//   V
 // Bias (ND_add_float, ND_add_color3, ND_add_vector3) [OPTIONAL]
 //   |
 //   V
@@ -616,6 +619,37 @@ handleMultiply(InputContext& ctx, const UsdShadeOutput& shaderOutput)
     return followConnectedInput(ctx, shader, AdobeTokens->in2);
 }
 
+// The writer multiplies some inputs by a primvar, like displayColor, which carries per-vertex data
+// that is not part of the material. This follows the other factor, in1, past such a multiply.
+bool
+handlePrimvarMultiply(InputContext& ctx, const UsdShadeOutput& shaderOutput)
+{
+    UsdShadeShader shader(shaderOutput.GetPrim());
+
+    bool isPrimvarMultiply = false;
+    UsdShadeInput in2 = shader.GetInput(AdobeTokens->in2);
+    if (in2) {
+        for (const UsdShadeConnectionSourceInfo& info : in2.GetConnectedSources()) {
+            TfToken sourceId;
+            UsdShadeShader(info.source.GetPrim()).GetShaderId(&sourceId);
+            isPrimvarMultiply = sourceId == MtlXTokens->ND_geompropvalue_color3 ||
+                                sourceId == MtlXTokens->ND_geompropvalue_float;
+        }
+    }
+    if (!isPrimvarMultiply) {
+        // A regular scale multiply: continue as if the next handler, which is the one for these,
+        // had matched
+        ctx.handlerIndex++;
+        return handleMultiply(ctx, shaderOutput);
+    }
+
+    // in1 can also be a constant or connected to a material input
+    InputContext inputContext = {
+        ctx.readLayerContext, AdobeTokens->in1, ctx.handlerMappings, ctx.input, ctx.handlerIndex
+    };
+    return readSurfaceInput(inputContext, shader);
+}
+
 bool
 handleAdd(InputContext& ctx, const UsdShadeOutput& shaderOutput)
 {
@@ -659,6 +693,9 @@ const ShaderHandlerMappings materialXHandlers = {
       kOptional },
     { { MtlXTokens->ND_add_float, MtlXTokens->ND_add_color3, MtlXTokens->ND_add_vector3 },
       handleAdd,
+      kOptional },
+    { { MtlXTokens->ND_multiply_float, MtlXTokens->ND_multiply_color3 },
+      handlePrimvarMultiply,
       kOptional },
     { { MtlXTokens->ND_multiply_float, MtlXTokens->ND_multiply_color3, MtlXTokens->ND_multiply_vector3 },
       handleMultiply,

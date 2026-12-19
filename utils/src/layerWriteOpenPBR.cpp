@@ -320,6 +320,42 @@ _setupOpenPbrInput(WriteSdfContext& ctx,
     }
 }
 
+// Multiplies the source connected to a surface input by a primvar, read with a geompropvalue node
+// whose default of 1 leaves the input unchanged on meshes without that primvar.
+void
+_multiplyInputByPrimvar(SdfAbstractData* sdfData,
+                        const SdfPath& parentPath,
+                        const TfToken& name,
+                        const std::string& primvarName,
+                        InputConnections& inputConnections)
+{
+    auto it = std::find_if(inputConnections.begin(), inputConnections.end(), [&](const auto& p) {
+        return p.first == name.GetString();
+    });
+    if (it == inputConnections.end()) {
+        return;
+    }
+
+    const bool isFloat = name == OpenPbrTokens->geometry_opacity;
+    SdfPath primvarResultPath = createShader(
+      sdfData,
+      parentPath,
+      TfToken(primvarName + "_reader"),
+      isFloat ? MtlXTokens->ND_geompropvalue_float : MtlXTokens->ND_geompropvalue_color3,
+      "out",
+      { { "geomprop", primvarName },
+        { "default", isFloat ? VtValue(1.0f) : VtValue(GfVec3f(1.0f)) } },
+      {});
+    it->second =
+      createShader(sdfData,
+                   parentPath,
+                   TfToken(name.GetString() + "_times_" + primvarName),
+                   isFloat ? MtlXTokens->ND_multiply_float : MtlXTokens->ND_multiply_color3,
+                   "out",
+                   {},
+                   { { "in1", it->second }, { "in2", primvarResultPath } });
+}
+
 void
 writeOpenPBR(WriteSdfContext& ctx,
              const SdfPath& materialPath,
@@ -413,6 +449,23 @@ writeOpenPBR(WriteSdfContext& ctx,
         writeInput(AsmTokens->anisotropyAngle, material.anisotropyAngle);
         writeInput(AsmTokens->coatSpecularLevel, material.coatSpecularLevel);
         writeInput(AsmTokens->volumeThickness, material.volumeThickness);
+    }
+
+    // Vertex colors multiply the material color, which unlit materials carry in emission_color
+    if (material.multiplyDisplayColor) {
+        _multiplyInputByPrimvar(ctx.sdfData,
+                                parentPath,
+                                material.isUnlit ? OpenPbrTokens->emission_color
+                                                 : OpenPbrTokens->base_color,
+                                "displayColor",
+                                inputConnections);
+    }
+    if (material.multiplyDisplayOpacity) {
+        _multiplyInputByPrimvar(ctx.sdfData,
+                                parentPath,
+                                OpenPbrTokens->geometry_opacity,
+                                "displayOpacity",
+                                inputConnections);
     }
 
     // first check if we have connections for both base_color and occlusion
