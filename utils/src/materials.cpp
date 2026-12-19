@@ -1759,7 +1759,10 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
             diff.uri = diffuseKey;
             diff.name = TfToken(diffuseKey);
             diff.format = ImageFormatPng;
-            albedo.write(diff); // no-op if texture empty
+            // Without image export the pixels are only computed when the image is requested
+            if (mExportImages) {
+                albedo.write(diff);
+            }
 
             metallicTexture = mImagesDst.size();
             mImagesDst.push_back(ImageAsset());
@@ -1767,7 +1770,10 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
             met.uri = metallicKey;
             met.name = TfToken(metallicKey);
             met.format = ImageFormatPng;
-            metallic.write(met); // no-op if texture empty
+            // Without image export the pixels are only computed when the image is requested
+            if (mExportImages) {
+                metallic.write(met);
+            }
 
             roughnessTexture = mImagesDst.size();
             mImagesDst.push_back(ImageAsset());
@@ -1775,7 +1781,10 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
             rou.uri = roughnessKey;
             rou.name = TfToken(roughnessKey);
             rou.format = ImageFormatPng;
-            roughness.write(rou); // no-op if texture empty
+            // Without image export the pixels are only computed when the image is requested
+            if (mExportImages) {
+                roughness.write(rou);
+            }
 
             mCache[diffuseKey] = diffuseTexture;
             mCache[metallicKey] = metallicTexture;
@@ -1882,7 +1891,10 @@ InputTranslator::translateNormals(const Input& bumpIn,
             norm.uri = key;
             norm.name = key;
             norm.format = ImageFormatPng;
-            normal.write(norm); // no-op if texture empty
+            // Without image export the pixels are only computed when the image is requested
+            if (mExportImages) {
+                normal.write(norm);
+            }
         }
         normalsOut.image = normalTexture;
         normalsOut.uvIndex = 0;
