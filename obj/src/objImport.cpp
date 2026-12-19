@@ -17,6 +17,7 @@ governing permissions and limitations under the License.
 // needed for kAsmToOpenPbrEmissionFactor, should be refactored and moved to a common header file
 #include <fileformatutils/layerWriteShared.h>
 #include <fileformatutils/materials.h>
+#include <pxr/base/gf/math.h>
 #include <pxr/pxr.h>
 #include <pxr/usd/usdGeom/scope.h>
 #include <pxr/usd/usdGeom/tokens.h>
@@ -216,6 +217,35 @@ importEmissive(const ObjMaterial& m,
     }
 }
 
+// The illumination models 4, 6, 7 and 9 describe glass. Models 6 and 7 refract: the surface is
+// fully transmissive and the dissolve still cuts it out. Models 4 and 9 use the dissolve as the
+// transparency of the glass, so it becomes the transmission (1 - d) instead of an opacity. Tf is
+// the color of the transmitted light.
+void
+importIllumGlass(const ObjMaterial& m,
+                 Input& opacity,
+                 Input& transmission,
+                 Input& transmissionColor)
+{
+    if (m.illum == 6 || m.illum == 7) {
+        transmission.value = 1.0f;
+    } else if (m.illum == 4 || m.illum == 9) {
+        if (opacity.image >= 0) {
+            transmission = opacity;
+            transmission.scale = -transmission.scale;
+            transmission.bias = GfVec4f(1.0f);
+        } else if (opacity.value.IsHolding<float>()) {
+            transmission.value = 1.0f - GfClamp(opacity.value.UncheckedGet<float>(), 0.0f, 1.0f);
+        }
+        opacity = Input();
+    } else {
+        return;
+    }
+    if (m.tf[0] >= 0.0f && m.tf != GfVec3f(0.0f)) {
+        transmissionColor.value = m.tf;
+    }
+}
+
 bool
 importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
 {
@@ -307,6 +337,13 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                       m.mapD, opacity, importChannel(m.mapD.channel), m.d, 1.0f);
                 }
 
+                bool hasTranslucence = importMaterialProperty(
+                  m.mapTranslucence, transmission, AdobeTokens->r, m.translucence);
+                Input transmissionColor;
+                if (!hasTranslucence) {
+                    importIllumGlass(m, opacity, transmission, transmissionColor);
+                }
+
                 inputTranslator.translateNormals(
                   bump, normal, um.geometry_normal, m.bump.bumpMultiplier);
                 inputTranslator.translateDirect(opacity, um.geometry_opacity);
@@ -316,11 +353,13 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 inputTranslator.translateDirect(clearcoatRoughness, um.coat_roughness);
                 inputTranslator.translateDirect(anisotropy, um.specular_roughness_anisotropy);
 
-                if (importMaterialProperty(
-                      m.mapTranslucence, transmission, AdobeTokens->r, m.translucence)) {
+                if (hasTranslucence) {
                     inputTranslator.translateDirect(transmission, um.transmission_weight);
                     // Setup tinting of the translucent parts by the diffuse/base color
                     um.transmission_color = um.base_color;
+                } else {
+                    inputTranslator.translateDirect(transmission, um.transmission_weight);
+                    inputTranslator.translateDirect(transmissionColor, um.transmission_color);
                 }
             }
         } else {
@@ -388,6 +427,13 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                       m.mapD, opacity, importChannel(m.mapD.channel), m.d, 1.0f);
                 }
 
+                bool hasTranslucence = importMaterialProperty(
+                  m.mapTranslucence, transmission, AdobeTokens->r, m.translucence);
+                Input transmissionColor;
+                if (!hasTranslucence) {
+                    importIllumGlass(m, opacity, transmission, transmissionColor);
+                }
+
                 inputTranslator.translateNormals(bump, normal, um.normal, m.bump.bumpMultiplier);
                 inputTranslator.translateDirect(opacity, um.opacity);
                 inputTranslator.translateDirect(ior, um.ior);
@@ -395,11 +441,13 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 inputTranslator.translateDirect(clearcoatRoughness, um.clearcoatRoughness);
                 inputTranslator.translateDirect(anisotropy, um.anisotropyLevel);
 
-                if (importMaterialProperty(
-                      m.mapTranslucence, transmission, AdobeTokens->r, m.translucence)) {
+                if (hasTranslucence) {
                     inputTranslator.translateDirect(transmission, um.transmission);
                     // Setup tinting of the translucent parts by the diffuse/base color
                     um.absorptionColor = um.diffuseColor;
+                } else {
+                    inputTranslator.translateDirect(transmission, um.transmission);
+                    inputTranslator.translateDirect(transmissionColor, um.absorptionColor);
                 }
             }
         }
