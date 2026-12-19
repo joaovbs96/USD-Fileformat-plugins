@@ -146,6 +146,9 @@ _writeCamera(SdfAbstractData* sdfData, const SdfPath& parentPath, const Camera& 
     if (!camera.displayName.empty()) {
         setPrimMetadata(sdfData, primPath, SdfFieldKeys->DisplayName, VtValue(camera.displayName));
     }
+    if (!camera.customProperties.empty()) {
+        writeCustomProperties(sdfData, primPath, camera.customProperties);
+    }
 
     auto createAttr = [&](const TfToken& name, const SdfValueTypeName& type, const auto& value) {
         SdfPath p = createAttributeSpec(sdfData, primPath, name, type);
