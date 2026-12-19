@@ -4559,10 +4559,18 @@ importNodes(ImportGltfContext& ctx)
     std::vector<int> skinnedNodes;
 
     // We do not preserve the original names of scenes we import, since scenes aren't preserved
-    // when we import to USD from glTF, and since we won't export multiple scenes back to glTF
+    // when we import to USD from glTF, and since we won't export multiple scenes back to glTF.
+    // When the file names the scene to show at load time, only that scene is imported.
+    const int defaultScene = ctx.gltf->defaultScene;
+    const bool hasDefaultScene =
+      defaultScene >= 0 && static_cast<size_t>(defaultScene) < ctx.gltf->scenes.size();
     int rtnIndex;
     std::unordered_set<int> traversedNodes;
-    for (const tinygltf::Scene& scene : ctx.gltf->scenes) {
+    for (size_t sceneIndex = 0; sceneIndex < ctx.gltf->scenes.size(); sceneIndex++) {
+        if (hasDefaultScene && static_cast<int>(sceneIndex) != defaultScene) {
+            continue;
+        }
+        const tinygltf::Scene& scene = ctx.gltf->scenes[sceneIndex];
         for (int rootNodeIndex : scene.nodes) {
             rtnIndex =
               _traverseNodes(ctx, skinnedNodes, curUsdIndex, -1, rootNodeIndex, traversedNodes);
