@@ -3476,6 +3476,33 @@ TEST(GlTFSecurityTests, RelativeTextureStillLoads)
       << "legitimate relative texture was not loaded";
 }
 
+// External files are read through the asset resolver; a percent-encoded name inside a directory
+// whose name contains a space must resolve to the file on disk.
+TEST(GlTFSecurityTests, EncodedTextureNameInDirectoryWithSpaceLoads)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const std::filesystem::path dir = tmp.path / "asset dir";
+    std::error_code ec;
+    std::filesystem::create_directory(dir, ec);
+    const std::string texBytes(64, 'T');
+    writeFile(dir / "my tex.png", texBytes);
+
+    const std::string gltf = R"({
+        "asset": { "version": "2.0" },
+        "images":    [ { "uri": "my%20tex.png" } ],
+        "textures":  [ { "source": 0 } ],
+        "materials": [ { "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } } ]
+    })";
+    const std::filesystem::path gltfPath = dir / "good.gltf";
+    writeFile(gltfPath, gltf);
+
+    UsdStageRefPtr stage = openAssetStage(gltfPath.string());
+    ASSERT_TRUE(stage);
+    EXPECT_EQ(totalServedTextureBytes(stage), texBytes.size())
+      << "texture with an encoded name was not loaded";
+}
+
 // Regression: a data:-embedded image must still load (no external file involved).
 TEST(GlTFSecurityTests, DataUriImageStillLoads)
 {

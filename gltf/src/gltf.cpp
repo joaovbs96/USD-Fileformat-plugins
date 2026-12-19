@@ -25,6 +25,8 @@ governing permissions and limitations under the License.
 #include <pxr/base/tf/fileUtils.h>
 #include <pxr/base/tf/pathUtils.h>
 #include <pxr/base/tf/stringUtils.h>
+#include <pxr/usd/ar/asset.h>
+#include <pxr/usd/ar/resolver.h>
 #include <pxr/usd/usdSkel/utils.h>
 #include <tiny_gltf.h>
 
@@ -341,6 +343,64 @@ validatingUriDecode(const std::string& in_uri, std::string* out_uri, void* userD
     return true;
 }
 
+// Filesystem callbacks that read external buffers and images through the asset resolver, so they
+// can come from any resolver and not only from the local disk.
+std::shared_ptr<ArAsset>
+openExternalAsset(const std::string& path)
+{
+    const ArResolvedPath resolved = ArGetResolver().Resolve(path);
+    return resolved.empty() ? nullptr : ArGetResolver().OpenAsset(resolved);
+}
+
+bool
+arFileExists(const std::string& path, void*)
+{
+    return !ArGetResolver().Resolve(path).empty();
+}
+
+bool
+arGetFileSize(size_t* sizeOut, std::string* err, const std::string& path, void*)
+{
+    std::shared_ptr<ArAsset> asset = openExternalAsset(path);
+    if (!asset) {
+        if (err) {
+            *err += "File open error : " + path + "\n";
+        }
+        return false;
+    }
+    *sizeOut = asset->GetSize();
+    return true;
+}
+
+bool
+arReadWholeFile(std::vector<unsigned char>* out, std::string* err, const std::string& path, void*)
+{
+    std::shared_ptr<ArAsset> asset = openExternalAsset(path);
+    if (!asset) {
+        if (err) {
+            *err += "File open error : " + path + "\n";
+        }
+        return false;
+    }
+    const size_t size = asset->GetSize();
+    if (size == 0) {
+        if (err) {
+            *err += "File is empty : " + path + "\n";
+        }
+        return false;
+    }
+    std::shared_ptr<const char> data = asset->GetBuffer();
+    if (!data) {
+        if (err) {
+            *err += "File read error : " + path + "\n";
+        }
+        return false;
+    }
+    out->assign(reinterpret_cast<const unsigned char*>(data.get()),
+                reinterpret_cast<const unsigned char*>(data.get()) + size);
+    return true;
+}
+
 } // anonymous namespace
 
 bool
@@ -372,6 +432,11 @@ readGltfFromMemory(tinygltf::Model& gltf,
 
     // Bound the size of any external file tinygltf will read (upstream default is 2 GB).
     loader.SetMaxExternalFileSize(MAX_EXTERNAL_FILE_SIZE);
+
+    tinygltf::FsCallbacks fsCallbacks = { arFileExists,    tinygltf::ExpandFilePath,
+                                          arReadWholeFile, tinygltf::WriteWholeFile,
+                                          arGetFileSize,   nullptr };
+    loader.SetFsCallbacks(fsCallbacks);
 
     std::string err, warn;
     bool result = false;

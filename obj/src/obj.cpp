@@ -55,6 +55,8 @@ governing permissions and limitations under the License.
 #include <pxr/base/work/loops.h>
 #include <pxr/base/work/threadLimits.h>
 #include <pxr/pxr.h>
+#include <pxr/usd/ar/asset.h>
+#include <pxr/usd/ar/resolver.h>
 #include <string>
 
 using namespace PXR_NS;
@@ -232,43 +234,30 @@ setErrorOnIntermediate(ObjIntermediate& inter, const char* p)
                                     escapeDiagnosticBytes(line).c_str());
 }
 
-/// Read an entire file to a buffer.
+/// Read an entire file to a buffer through the asset resolver, with a terminating null byte.
+/// `isResolved` tells whether `filename` already is a resolved path.
 bool
-readFileContents(const std::string& filename, std::vector<char>& buffer)
+readFileContents(const std::string& filename, std::vector<char>& buffer, bool isResolved = false)
 {
-    FILE* file = ArchOpenFile(filename.c_str(), "rb");
-    if (!file) {
+    ArResolver& resolver = ArGetResolver();
+    const ArResolvedPath resolved =
+      isResolved ? ArResolvedPath(filename) : resolver.Resolve(filename);
+    std::shared_ptr<ArAsset> asset = resolved.empty() ? nullptr : resolver.OpenAsset(resolved);
+    if (!asset) {
         return false;
     }
-    fseek64(file, 0, SEEK_END);
-    long long length = ftell64(file);
-    if (length < 0) {
-        TF_WARN("Unable to read file %s", filename.c_str());
-        return false;
-    } else {
-        fseek64(file, 0, SEEK_SET);
-        buffer.resize(length + 1);
-
-        // fread does not guarantee that all data will be read in one call. Iterate over read
-        // calls until either an error has occured or the entire file has been read.
-        long long total_read = 0;
-        char* data = buffer.data();
-        while (total_read < length) {
-            size_t current_read = fread(data + total_read, 1, length - total_read, file);
-            if (feof(file)) {
-                break;
-            }
-            if (ferror(file)) {
-                TF_WARN("failed to read file %s", filename.c_str());
-                break;
-            }
-            total_read += current_read;
+    const size_t length = asset->GetSize();
+    buffer.resize(length + 1);
+    if (length > 0) {
+        std::shared_ptr<const char> data = asset->GetBuffer();
+        if (!data) {
+            TF_WARN("Unable to read file %s", filename.c_str());
+            return false;
         }
-        buffer[length] = '\0';
-
-        fclose(file);
-        return true;
+        std::copy(data.get(), data.get() + length, buffer.begin());
     }
+    buffer[length] = '\0';
+    return true;
 }
 
 /// Helper parsing function. `p` is the moving pointer into the data.
@@ -1757,7 +1746,7 @@ readObj(Obj& obj, const std::string& filename, bool readImages)
     std::string baseName = TfGetBaseName(filename);
     obj.importedFilenames.insert(baseName);
     std::vector<char> objBuffer;
-    GUARD(readFileContents(filename, objBuffer), "Failed reading obj file");
+    GUARD(readFileContents(filename, objBuffer, true), "Failed reading obj file");
     watch.Stop();
     TF_DEBUG_MSG(
       FILE_FORMAT_OBJ, "read obj time: %lu\n", static_cast<long int>(watch.GetMilliseconds()));
