@@ -95,3 +95,40 @@ TEST(OBJSanityTests, MtlKeywordsMatchWholeWords)
     }
     EXPECT_FLOAT_EQ(opacity, 0.5f);
 }
+
+// map_bump is read as an alias of bump.
+TEST(OBJSanityTests, MtlMapBumpIsBump)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeSolidPng(tmp.path / "height.png", 2, 2, GfVec4f(0.5f, 0.5f, 0.5f, 1.0f));
+    writeFile(tmp.path / "bump.mtl",
+              "newmtl bump\n"
+              "Kd 0.8 0.8 0.8\n"
+              "bump height.png\n"
+              "newmtl mapBump\n"
+              "Kd 0.8 0.8 0.8\n"
+              "map_bump height.png\n");
+    writeFile(tmp.path / "bump.obj",
+              "mtllib bump.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\n"
+              "vt 0 0\nvt 1 0\nvt 1 1\nvt 0 1\n"
+              "usemtl bump\n"
+              "f 1/1 2/2 3/3\n"
+              "usemtl mapBump\n"
+              "f 1/1 3/3 4/4\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "bump.obj").string());
+    ASSERT_TRUE(stage);
+
+    UsdData imported;
+    ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+    int normalMaps = 0;
+    for (const OpenPbrMaterial& m : imported.openPbrMaterials) {
+        normalMaps += m.geometry_normal.image >= 0 ? 1 : 0;
+    }
+    for (const Material& m : imported.materials) {
+        normalMaps += m.normal.image >= 0 ? 1 : 0;
+    }
+    EXPECT_EQ(normalMaps, 2);
+}

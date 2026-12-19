@@ -1365,6 +1365,7 @@ readObjMtl(Obj& obj,
     static std::string decal = "decal";
     static std::string disp = "disp";
     static std::string bump = "bump";
+    static std::string mapBump = "map_bump";
     static std::string adobeMapNormal = "adobe_map_normal";
     static std::string adobeMapRoughness = "adobe_map_roughness";
     static std::string adobeMapMetallic = "adobe_map_metallic";
@@ -1571,6 +1572,9 @@ readObjMtl(Obj& obj,
                 readMap(p, end, disp, m->disp);
             } else if (checkWord(p, end, bump)) {
                 readMap(p, end, bump, m->bump);
+            } else if (checkWord(p, end, mapBump)) {
+                // map_bump is a common alias of bump
+                readMap(p, end, mapBump, m->bump);
             } else if (checkWord(p, end, adobeMapNormal)) {
                 obj.hasAdobeProperties = true;
                 readMap(p, end, adobeMapNormal, m->norm);
