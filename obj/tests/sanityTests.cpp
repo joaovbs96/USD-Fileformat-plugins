@@ -355,3 +355,40 @@ TEST(OBJSanityTests, MtlTrIsTransparency)
     EXPECT_FLOAT_EQ(opacityOf("trThenD"), 0.5f);
     EXPECT_FLOAT_EQ(opacityOf("legacyTr"), 1.0f);
 }
+
+// The PBR extension keywords Ps, Pc, Pcr and aniso reach the material.
+TEST(OBJSanityTests, MtlPbrExtensionKeywords)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeFile(tmp.path / "ext.mtl",
+              "newmtl m\n"
+              "Pr 0.4\n"
+              "Ps 0.25\n"
+              "Pc 0.5\n"
+              "Pcr 0.125\n"
+              "aniso 0.75\n");
+    writeFile(tmp.path / "ext.obj",
+              "mtllib ext.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "usemtl m\nf 1 2 3\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "ext.obj").string());
+    ASSERT_TRUE(stage);
+
+    UsdData imported;
+    ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+    ASSERT_EQ(imported.openPbrMaterials.size() + imported.materials.size(), 1u);
+    if (!imported.openPbrMaterials.empty()) {
+        const OpenPbrMaterial& m = imported.openPbrMaterials[0];
+        EXPECT_FLOAT_EQ(m.fuzz_weight.value.GetWithDefault<float>(-1.0f), 0.25f);
+        EXPECT_FLOAT_EQ(m.coat_weight.value.GetWithDefault<float>(-1.0f), 0.5f);
+        EXPECT_FLOAT_EQ(m.coat_roughness.value.GetWithDefault<float>(-1.0f), 0.125f);
+        EXPECT_FLOAT_EQ(m.specular_roughness_anisotropy.value.GetWithDefault<float>(-1.0f), 0.75f);
+    } else {
+        const Material& m = imported.materials[0];
+        EXPECT_FLOAT_EQ(m.clearcoat.value.GetWithDefault<float>(-1.0f), 0.5f);
+        EXPECT_FLOAT_EQ(m.clearcoatRoughness.value.GetWithDefault<float>(-1.0f), 0.125f);
+        EXPECT_FLOAT_EQ(m.anisotropyLevel.value.GetWithDefault<float>(-1.0f), 0.75f);
+    }
+}

@@ -1368,6 +1368,10 @@ readObjMtl(Obj& obj,
     static std::string ni = "ni";
     static std::string pm = "pm";
     static std::string pr = "pr";
+    static std::string ps = "ps";
+    static std::string pcr = "pcr";
+    static std::string pc = "pc";
+    static std::string aniso = "aniso";
     static std::string mapKa = "map_ka";
     static std::string mapKd = "map_kd";
     static std::string mapKs = "map_ks";
@@ -1626,6 +1630,22 @@ readObjMtl(Obj& obj,
             } else if (checkWord(p, end, pr)) {
                 if (!nextFloat(p, end, m->roughness)) {
                     TF_WARN("MTL parsing error on line %d, after Pr: expected float", line);
+                }
+            } else if (checkWord(p, end, ps)) {
+                if (!nextFloat(p, end, m->sheen)) {
+                    TF_WARN("MTL parsing error on line %d, after Ps: expected float", line);
+                }
+            } else if (checkWord(p, end, pcr)) { // before Pc, which is its prefix
+                if (!nextFloat(p, end, m->clearcoatRoughness)) {
+                    TF_WARN("MTL parsing error on line %d, after Pcr: expected float", line);
+                }
+            } else if (checkWord(p, end, pc)) {
+                if (!nextFloat(p, end, m->clearcoat)) {
+                    TF_WARN("MTL parsing error on line %d, after Pc: expected float", line);
+                }
+            } else if (checkWord(p, end, aniso)) {
+                if (!nextFloat(p, end, m->anisotropy)) {
+                    TF_WARN("MTL parsing error on line %d, after aniso: expected float", line);
                 }
             } else if (checkWord(p, end, mapKa)) {
                 readMap(p, end, mapKa, m->mapKa);
