@@ -32,6 +32,7 @@ governing permissions and limitations under the License.
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usd/stage.h>
 #include <pxr/usd/usdGeom/basisCurves.h>
+#include <pxr/usd/usd/variantSets.h>
 #include <pxr/usd/usdGeom/mesh.h>
 #include <pxr/usd/usdGeom/points.h>
 #include <pxr/usd/usdGeom/primvarsAPI.h>
@@ -368,6 +369,62 @@ TEST(GlTFSanityTests, ImportExtCoat)
     float coatIor = 0.0f;
     ASSERT_TRUE(getShaderInput(shader, "coat_ior", &coatIor)) << "coat_ior missing or unreadable";
     EXPECT_NEAR(coatIor, 1.8f, 1e-5f);
+}
+
+// KHR_materials_variants: a `materialVariant` variant set on the root prim selects the material
+// variant. The selected `__default__` variant binds the base materials.
+TEST(GlTFSanityTests, ImportMaterialVariants)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const std::filesystem::path gltfPath = tmp.path / "variants.gltf";
+    writeFile(gltfPath, R"({
+  "asset": { "version": "2.0" },
+  "extensionsUsed": [ "KHR_materials_variants" ],
+  "extensions": { "KHR_materials_variants": {
+    "variants": [ { "name": "green_variant" }, { "name": "blue_variant" } ] } },
+  "scene": 0,
+  "scenes": [ { "nodes": [ 0, 1 ] } ],
+  "nodes": [ { "name": "A", "mesh": 0 }, { "name": "B", "mesh": 1 } ],
+  "materials": [ { "name": "red" }, { "name": "green" }, { "name": "blue" }, { "name": "white" } ],
+  "meshes": [
+    { "primitives": [ { "attributes": { "POSITION": 0 }, "material": 0,
+      "extensions": { "KHR_materials_variants": { "mappings": [
+        { "material": 1, "variants": [ 0 ] }, { "material": 2, "variants": [ 1 ] } ] } } } ] },
+    { "primitives": [ { "attributes": { "POSITION": 0 }, "material": 3,
+      "extensions": { "KHR_materials_variants": { "mappings": [
+        { "material": 2, "variants": [ 1 ] } ] } } } ] } ],
+  "buffers": [ { "byteLength": 36, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA" } ],
+  "bufferViews": [ { "buffer": 0, "byteOffset": 0, "byteLength": 36 } ],
+  "accessors": [ { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                   "min": [ 0, 0, 0 ], "max": [ 1, 1, 0 ] } ]
+})");
+    UsdStageRefPtr stage = openAssetStage(gltfPath.string());
+    ASSERT_TRUE(stage);
+    UsdPrim root = stage->GetDefaultPrim();
+    ASSERT_TRUE(root);
+    UsdVariantSet variantSet = root.GetVariantSets().GetVariantSet("materialVariant");
+    ASSERT_TRUE(variantSet.IsValid());
+    EXPECT_EQ(variantSet.GetVariantNames(),
+              std::vector<std::string>({ "__default__", "blue_variant", "green_variant" }));
+    EXPECT_EQ(variantSet.GetVariantSelection(), "__default__");
+
+    // Returns the names of the materials bound to the meshes of nodes A and B
+    auto boundMaterials = [&]() {
+        std::vector<std::string> names;
+        for (const UsdPrim& prim : stage->Traverse()) {
+            if (prim.IsA<UsdGeomMesh>()) {
+                UsdShadeMaterial material = UsdShadeMaterialBindingAPI(prim).ComputeBoundMaterial();
+                names.push_back(material ? material.GetPrim().GetName().GetString() : "");
+            }
+        }
+        return names;
+    };
+    EXPECT_EQ(boundMaterials(), std::vector<std::string>({ "red", "white" }));
+    ASSERT_TRUE(variantSet.SetVariantSelection("green_variant"));
+    EXPECT_EQ(boundMaterials(), std::vector<std::string>({ "green", "white" }));
+    ASSERT_TRUE(variantSet.SetVariantSelection("blue_variant"));
+    EXPECT_EQ(boundMaterials(), std::vector<std::string>({ "blue", "blue" }));
 }
 
 // KHR_materials_diffuse_roughness: maps diffuseRoughnessFactor to base_diffuse_roughness.

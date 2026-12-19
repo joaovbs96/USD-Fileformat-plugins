@@ -104,7 +104,7 @@ During material import, the ASM shading model is used as an intermediate transpo
 | KHR_materials_specular |✅|
 | KHR_materials_transmission |
 | KHR_materials_unlit |✅|Imported as emissive in USD with metadata to ensure roundtripping exports an unlit, not emissive, material|
-| KHR_materials_variants |❌|
+| KHR_materials_variants |✅|Import only. A `materialVariant` variant set on the root prim, with a `__default__` variant for the base materials|
 | KHR_materials_volume |✅|
 | KHR_materials_volume_scatter |✅|Legacy draft; Supported only for import. Export uses KHR_materials_scatter|
 | KHR_mesh_quantization |✅|

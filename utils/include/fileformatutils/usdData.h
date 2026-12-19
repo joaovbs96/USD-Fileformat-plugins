@@ -198,6 +198,9 @@ struct USDFFUTILS_API Mesh
     PXR_NS::VtIntArray joints;
     PXR_NS::VtFloatArray weights;
     int material = -1;
+    // Material of each material variant that replaces `material`, keyed by variant index into
+    // UsdData::materialVariants
+    std::map<int, int> variantMaterials;
     std::vector<Subset> subsets;
     PXR_NS::VtIntArray patchIds;
     bool doubleSided = false;
@@ -654,6 +657,9 @@ struct USDFFUTILS_API UsdData
     std::vector<OpenPbrMaterial> openPbrMaterials;
     std::vector<Skeleton> skeletons;
     std::vector<NgpData> ngps;
+    // Names of the material variants. They are written as the variants of a `materialVariant`
+    // variant set on the root prim.
+    std::vector<std::string> materialVariants;
 
     std::pair<int, Node&> addNode(int parent);
     std::pair<int, Node&> getParent(int parent);

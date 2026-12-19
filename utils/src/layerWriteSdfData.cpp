@@ -66,6 +66,9 @@ TF_DEFINE_PRIVATE_TOKENS(_tokens,
     ((primarySetting, "PrimarySetting"))
     // Geometry subsets
     ((subsetFamilyMaterialBindFamilyType, "subsetFamily:materialBind:familyType"))
+    // Material variants
+    ((materialVariant, "materialVariant"))
+    ((defaultMaterialVariant, "__default__"))
 );
 // clang-format on
 
@@ -767,14 +770,58 @@ _writeLinearCurves(SdfAbstractData* sdfData, const SdfPath& parentPath, const Me
 }
 
 void
-_bindMeshMaterial(SdfAbstractData* sdfData,
-                  const SdfPath& primPath,
-                  const SdfPathVector& materialMap,
-                  const Mesh& mesh)
+_bindMeshMaterial(WriteSdfContext& ctx, const SdfPath& primPath, const Mesh& mesh)
 {
-    if (mesh.material >= 0) {
-        _bindMaterial(sdfData, primPath, materialMap[mesh.material]);
+    // A binding authored on the prim would be stronger than any variant opinion, so the bindings
+    // of a mesh with material variants are all authored in the variants
+    if (!mesh.variantMaterials.empty()) {
+        ctx.materialVariantPrims.emplace_back(primPath, &mesh);
+    } else if (mesh.material >= 0) {
+        _bindMaterial(ctx.sdfData, primPath, ctx.materialMap[mesh.material]);
     }
+}
+
+// Writes a `materialVariant` variant set on the root prim, with a variant per material variant
+// and a default variant, selected, that binds the materials of the meshes without variants.
+void
+_writeMaterialVariants(WriteSdfContext& ctx, const SdfPath& rootPath)
+{
+    if (ctx.materialVariantPrims.empty()) {
+        return;
+    }
+    SdfPath variantSetPath = createVariantSetSpec(ctx.sdfData, rootPath, _tokens->materialVariant);
+    UniqueNameEnforcer enforcer;
+    std::string defaultName = _tokens->defaultMaterialVariant.GetString();
+    enforcer.enforceUniqueness(defaultName);
+    for (int variant = -1; variant < static_cast<int>(ctx.usdData->materialVariants.size());
+         variant++) {
+        std::string name = defaultName;
+        if (variant >= 0) {
+            name = ctx.usdData->materialVariants[variant];
+            name = name.empty() ? "Variant" : MakeValidUsdIdentifier(name);
+            enforcer.enforceUniqueness(name);
+        }
+        SdfPath variantPath = createVariantSpec(ctx.sdfData, variantSetPath, TfToken(name));
+        for (const auto& [primPath, mesh] : ctx.materialVariantPrims) {
+            auto it = mesh->variantMaterials.find(variant);
+            const int material = it != mesh->variantMaterials.end() ? it->second : mesh->material;
+            if (material < 0 || material >= static_cast<int>(ctx.materialMap.size())) {
+                continue;
+            }
+            // Author `over` prims down to the mesh prim inside the variant
+            SdfPath overPath = variantPath;
+            for (const SdfPath& prefix : primPath.MakeRelativePath(rootPath).GetPrefixes()) {
+                SdfPath childPath = overPath.AppendChild(prefix.GetNameToken());
+                if (!ctx.sdfData->HasSpec(childPath)) {
+                    createPrimSpec(
+                      ctx.sdfData, overPath, prefix.GetNameToken(), TfToken(), SdfSpecifierOver);
+                }
+                overPath = childPath;
+            }
+            _bindMaterial(ctx.sdfData, overPath, ctx.materialMap[material]);
+        }
+    }
+    addVariantSelection(ctx.sdfData, rootPath, _tokens->materialVariant, TfToken(defaultName));
 }
 
 SdfPath
@@ -921,7 +968,7 @@ _writePointsOrMesh(WriteSdfContext& ctx,
     } else {
         SdfPath meshPath =
           _writeMesh(ctx.sdfData, parentPath, ctx.materialMap, mesh, mesh.name, skeletonPath);
-        _bindMeshMaterial(ctx.sdfData, meshPath, ctx.materialMap, mesh);
+        _bindMeshMaterial(ctx, meshPath, mesh);
     }
 }
 
@@ -975,7 +1022,7 @@ _writeInstancedMesh(WriteSdfContext& ctx,
     // becomes easy to override later.
     // XXX if the instanced mesh has subsets, those material bindings are currently authored
     // in the prototype, which makes it hard to manipulate after the fact.
-    _bindMeshMaterial(ctx.sdfData, meshPath, ctx.materialMap, mesh);
+    _bindMeshMaterial(ctx, meshPath, mesh);
 
     TF_DEBUG_MSG(FILE_FORMAT_UTIL,
                  "layer::write mesh xform %s, instance of %s (%s)\n",
@@ -1201,7 +1248,7 @@ _writeNode(WriteSdfContext& ctx, const SdfPath& primPath, const Node& node)
                        primPath.GetName(),
                        SdfPath::EmptyPath(),
                        primPath);
-            _bindMeshMaterial(ctx.sdfData, primPath, ctx.materialMap, mesh);
+            _bindMeshMaterial(ctx, primPath, mesh);
             _writeCustomAttributes(ctx.sdfData, primPath, node.customAttributes);
             return true;
         }
@@ -1778,6 +1825,9 @@ _writeLayerSdfData(const WriteLayerOptions& options,
             }
         }
     }
+
+    // After all meshes, as the variants bind materials on their prims
+    _writeMaterialVariants(ctx, rootNodePath);
 
     // If requested, write the images to files on disk
     if (!options.assetsPath.empty() && usdData.images.size()) {
