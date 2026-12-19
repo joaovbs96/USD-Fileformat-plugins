@@ -327,6 +327,10 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                         shininessToRoughness(
                           inputTranslator, specular, glosiness, um.specular_roughness);
                     }
+                    // The illumination models 0 and 1 have no highlights
+                    if (m.illum == 0 || m.illum == 1) {
+                        um.specular_weight = Input{ VtValue(0.0f) };
+                    }
                 }
                 importMaterialProperty(m.norm, normal, AdobeTokens->rgb, GfVec3f(-1));
                 importMaterialProperty(m.bump, bump, importChannel(m.bump.channel), -1);
@@ -419,6 +423,10 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                         // painted surfaces whose bright specular would read as metal.
                         inputTranslator.translateDirect(diffuse, um.diffuseColor);
                         shininessToRoughness(inputTranslator, specular, glosiness, um.roughness);
+                    }
+                    // The illumination models 0 and 1 have no highlights
+                    if (m.illum == 0 || m.illum == 1) {
+                        um.specularLevel = Input{ VtValue(0.0f) };
                     }
                 }
                 importMaterialProperty(m.norm, normal, AdobeTokens->rgb, GfVec3f(-1));
