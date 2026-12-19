@@ -20,7 +20,8 @@ governing permissions and limitations under the License.
 namespace adobe::usd {
 
 /// Writes a MaterialX network with a gltf_pbr surface for each glTF material, built from the glTF
-/// material itself, into the material prims already written for \p usd. The surface is connected
+/// material itself, and for the default material of primitives without a material, into the
+/// material prims already written for \p usd. The surface is connected
 /// to the material's mtlx surface output, so OpenPBR must not be written for the same layer.
 ///
 /// \p textureImages maps glTF texture indices to indices into \p usd.images, and

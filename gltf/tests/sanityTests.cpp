@@ -4231,6 +4231,74 @@ TEST(GlTFSanityTests, ImportWritesGltfPbrVertexColor)
     EXPECT_TRUE(connectedPrimPath(plain, "alpha").IsEmpty());
 }
 
+// With writeGltfPbr, the default material of primitives without a material is a gltf_pbr network
+// of an empty glTF material, multiplied by COLOR_0.
+TEST(GlTFSanityTests, ImportWritesGltfPbrDefaultMaterial)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const float data[] = { 0, 0, 0, 1,    0, 0, 0, 1,    0,               // POSITION
+                           1, 0, 0, 0.5f, 0, 1, 0, 0.5f, 0, 0, 1, 0.5f }; // COLOR_0
+    writeFile(tmp.path / "default_material.bin",
+              std::string(reinterpret_cast<const char*>(data), sizeof(data)));
+    writeFile(tmp.path / "default_material.gltf", R"({
+        "asset": { "version": "2.0" },
+        "buffers": [ { "uri": "default_material.bin", "byteLength": 84 } ],
+        "bufferViews": [ { "buffer": 0, "byteLength": 36 },
+                         { "buffer": 0, "byteOffset": 36, "byteLength": 48 } ],
+        "accessors": [ { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                         "min": [ 0, 0, 0 ], "max": [ 1, 1, 0 ] },
+                       { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC4" } ],
+        "materials": [ { "name": "Red",
+                         "pbrMetallicRoughness": { "baseColorFactor": [ 1, 0, 0, 1 ] } } ],
+        "meshes": [ { "primitives": [
+            { "attributes": { "POSITION": 0 }, "material": 0 },
+            { "attributes": { "POSITION": 0, "COLOR_0": 1 } } ] } ],
+        "nodes": [ { "mesh": 0 } ],
+        "scenes": [ { "nodes": [ 0 ] } ],
+        "scene": 0
+    })");
+    UsdStageRefPtr stage =
+      openAssetStage((tmp.path / "default_material.gltf").string(), "writeGltfPbr=true");
+    ASSERT_TRUE(stage);
+
+    UsdShadeMaterial defaultMaterial;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        if (prim.IsA<UsdGeomMesh>()) {
+            UsdShadeMaterial bound = UsdShadeMaterialBindingAPI(prim).ComputeBoundMaterial();
+            if (bound && bound.GetPrim().GetName() != "Red") {
+                defaultMaterial = bound;
+            }
+        }
+    }
+    ASSERT_TRUE(defaultMaterial);
+    const UsdShadeShader surface = defaultMaterial.ComputeSurfaceSource({ TfToken("mtlx") });
+    ASSERT_TRUE(surface);
+    EXPECT_EQ(shaderId(surface.GetPrim()), TfToken("ND_gltf_pbr_surfaceshader"));
+
+    float metallic = 0.0f;
+    float roughness = 0.0f;
+    EXPECT_TRUE(surface.GetInput(TfToken("metallic")).Get(&metallic));
+    EXPECT_TRUE(surface.GetInput(TfToken("roughness")).Get(&roughness));
+    EXPECT_EQ(metallic, 1.0f);
+    EXPECT_EQ(roughness, 1.0f);
+    EXPECT_TRUE(connectedPrimPath(surface.GetPrim(), "alpha").IsEmpty());
+
+    // White times displayColor
+    const UsdPrim multiply =
+      stage->GetPrimAtPath(connectedPrimPath(surface.GetPrim(), "base_color"));
+    ASSERT_TRUE(multiply);
+    EXPECT_EQ(shaderId(multiply), TfToken("ND_multiply_color3"));
+    GfVec3f in1(0.0f);
+    EXPECT_TRUE(UsdShadeShader(multiply).GetInput(TfToken("in1")).Get(&in1));
+    EXPECT_EQ(in1, GfVec3f(1.0f));
+    const UsdPrim reader = stage->GetPrimAtPath(connectedPrimPath(multiply, "in2"));
+    ASSERT_TRUE(reader);
+    std::string geomprop;
+    EXPECT_TRUE(UsdShadeShader(reader).GetInput(TfToken("geomprop")).Get(&geomprop));
+    EXPECT_EQ(geomprop, "displayColor");
+}
+
 // Finite KHR values whose converted translation overflows a float are ignored rather than
 // authored as infinite.
 TEST(GlTFSanityTests, TextureTransformImportRejectsOverflow)
