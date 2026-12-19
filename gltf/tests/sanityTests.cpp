@@ -435,6 +435,47 @@ parseExportedGltf(const std::string& path)
     }
 }
 
+// glTF xmag and ymag are half the width and height of an orthographic view, while the USD
+// apertures are the full extent in tenths of a scene unit. Export must restore the glTF values.
+TEST(GlTFSanityTests, OrthographicCameraSize)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const std::filesystem::path gltfPath = tmp.path / "ortho.gltf";
+    writeFile(gltfPath, R"({
+  "asset": { "version": "2.0" },
+  "scene": 0,
+  "scenes": [ { "nodes": [ 0 ] } ],
+  "nodes": [ { "name": "View", "camera": 0 } ],
+  "cameras": [ { "type": "orthographic",
+                 "orthographic": { "xmag": 3, "ymag": 2, "znear": 0.1, "zfar": 100 } } ]
+})");
+    UsdStageRefPtr stage = openAssetStage(gltfPath.string());
+    ASSERT_TRUE(stage);
+
+    UsdPrim camera;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        if (prim.GetTypeName() == TfToken("Camera")) {
+            camera = prim;
+        }
+    }
+    ASSERT_TRUE(camera);
+    float horizontalAperture = 0.0f;
+    float verticalAperture = 0.0f;
+    ASSERT_TRUE(camera.GetAttribute(TfToken("horizontalAperture")).Get(&horizontalAperture));
+    ASSERT_TRUE(camera.GetAttribute(TfToken("verticalAperture")).Get(&verticalAperture));
+    EXPECT_NEAR(horizontalAperture, 60.0f, 1e-4f);
+    EXPECT_NEAR(verticalAperture, 40.0f, 1e-4f);
+
+    const std::filesystem::path outPath = tmp.path / "exported.gltf";
+    ASSERT_TRUE(stage->Export(outPath.string()));
+    const nlohmann::json gltf = parseExportedGltf(outPath.string());
+    ASSERT_FALSE(gltf.is_null());
+    const nlohmann::json& ortho = gltf.at("cameras").at(0).at("orthographic");
+    EXPECT_NEAR(ortho.at("xmag").get<float>(), 3.0f, 1e-5f);
+    EXPECT_NEAR(ortho.at("ymag").get<float>(), 2.0f, 1e-5f);
+}
+
 // KHR_materials_coat export — simple coat round-trip.
 // ExtCoatSimple.gltf uses coatIor=1.5 and coatDarkeningFactor=0.0, which are both equal to
 // the KHR_materials_clearcoat defaults.  On round-trip the exporter should therefore emit only
