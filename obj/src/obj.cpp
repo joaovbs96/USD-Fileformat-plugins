@@ -293,6 +293,19 @@ skipWhitespace(const char*& p, const char* end)
 }
 
 /// Helper parsing function. `p` is the moving pointer into the data.
+/// Skips up to `count` space separated tokens on the current line.
+void
+skipTokens(const char*& p, const char* end, int count)
+{
+    for (int i = 0; i < count; i++) {
+        for (; p < end && *p == ' '; p++)
+            ;
+        for (; p < end && *p != ' ' && *p != '\n' && *p != '\r' && *p != '\0'; p++)
+            ;
+    }
+}
+
+/// Helper parsing function. `p` is the moving pointer into the data.
 bool
 nextFloat(const char*& p, const char* end, float& x)
 {
@@ -1386,6 +1399,7 @@ readObjMtl(Obj& obj,
     static std::string s = "-s";
     static std::string t = "-t";
     static std::string texres = "-texres";
+    static std::string type = "-type";
 
     int line = 1;
     auto readMap = [&](const char*& p, const char* end, const std::string& mapName, ObjMap& map) {
@@ -1450,13 +1464,6 @@ readObjMtl(Obj& obj,
                                 mapName.c_str());
                         break;
                     }
-                } else if (checkWord(p, end, t)) {
-                    if (!nextFloat3(p, end, map.turbulence)) {
-                        TF_WARN("MTL parsing error on line %d, for %s: -t expects 3 floats",
-                                line,
-                                mapName.c_str());
-                        break;
-                    }
                 } else if (checkWord(p, end, bm)) {
                     if (!nextFloat(p, end, map.bumpMultiplier)) {
                         TF_WARN("MTL parsing error on line %d, for %s: -bm expects float",
@@ -1480,13 +1487,47 @@ readObjMtl(Obj& obj,
                                 mapName.c_str());
                         break;
                     }
+                } else if (checkWord(p, end, type)) {
+                    // The reflection map type is unused
+                    skipTokens(p, end, 1);
+                } else if (checkWord(p, end, t)) {
+                    if (!nextFloat3(p, end, map.turbulence)) {
+                        TF_WARN("MTL parsing error on line %d, for %s: -t expects 3 floats",
+                                line,
+                                mapName.c_str());
+                        break;
+                    }
                 } else {
-                    // We don't know how many params are in an unrecognized map keyword,
-                    // so best to break
-                    TF_WARN("MTL parsing error on line %d, for %s: unrecognized map keyword",
-                            line,
-                            mapName.c_str());
-                    break;
+                    // Skip an option the parser does not interpret, so the file name that follows
+                    // it is still read.
+                    const char* q = p;
+                    while (q < end && *q != ' ' && *q != '\n' && *q != '\r' && *q != '\0')
+                        q++;
+                    std::string option(p, q);
+                    std::transform(option.begin(), option.end(), option.begin(), [](char c) {
+                        return static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                    });
+                    p = q;
+                    if (option == "-bm" || option == "-boost") {
+                        skipTokens(p, end, 1);
+                    } else {
+                        // The number of values is unknown: take the last token of the line as the
+                        // file name.
+                        TF_WARN("MTL parsing error on line %d, for %s: unrecognized map option %s",
+                                line,
+                                mapName.c_str(),
+                                option.c_str());
+                        const char* lineEnd = p;
+                        while (lineEnd < end && *lineEnd != '\n' && *lineEnd != '\r' &&
+                               *lineEnd != '\0')
+                            lineEnd++;
+                        while (lineEnd > p && (*(lineEnd - 1) == ' ' || *(lineEnd - 1) == '\t'))
+                            lineEnd--;
+                        const char* lastToken = lineEnd;
+                        while (lastToken > p && *(lastToken - 1) != ' ' && *(lastToken - 1) != '\t')
+                            lastToken--;
+                        p = lastToken;
+                    }
                 }
             } else {
                 nextSpacedText(p, end, map.filename);

@@ -209,3 +209,39 @@ TEST(OBJSanityTests, MtlBumpMultiplierBakesDistinctNormalMaps)
     EXPECT_NE(normalImageOf("plain"), normalImageOf("strong"));
     EXPECT_EQ(normalImageOf("strong"), normalImageOf("strongToo"));
 }
+
+// Map options the parser does not interpret are skipped by their argument count and do not drop
+// the map. An option outside the specification takes the last token of the line as the file name.
+TEST(OBJSanityTests, MtlUnknownMapOptionsKeepTheMap)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeSolidPng(tmp.path / "height.png", 2, 2, GfVec4f(0.5f, 0.5f, 0.5f, 1.0f));
+    writeSolidPng(tmp.path / "color.png", 2, 2, GfVec4f(1.0f, 0.0f, 0.0f, 1.0f));
+    writeFile(tmp.path / "options.mtl",
+              "newmtl m\n"
+              "Kd 0.8 0.8 0.8\n"
+              "map_Kd -unknownoption 1 2 color.png\n"
+              "bump -bm 2 -texres 64 height.png\n");
+    writeFile(tmp.path / "options.obj",
+              "mtllib options.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "vt 0 0\nvt 1 0\nvt 0 1\n"
+              "usemtl m\n"
+              "f 1/1 2/2 3/3\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "options.obj").string());
+    ASSERT_TRUE(stage);
+
+    UsdData imported;
+    ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+    EXPECT_TRUE(findTexturedBaseColor(imported));
+    int normalMaps = 0;
+    for (const OpenPbrMaterial& m : imported.openPbrMaterials) {
+        normalMaps += m.geometry_normal.image >= 0 ? 1 : 0;
+    }
+    for (const Material& m : imported.materials) {
+        normalMaps += m.normal.image >= 0 ? 1 : 0;
+    }
+    EXPECT_EQ(normalMaps, 1);
+}
