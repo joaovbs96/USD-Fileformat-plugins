@@ -276,6 +276,68 @@ TEST(GlTFSanityTests, ImportTransmissionVolumetric)
     }
 }
 
+// KHR_mesh_quantization: integer positions, normalized integer texture coordinates and normalized
+// signed normals. A signed normalized value c decodes to max(c / 127, -1) for bytes.
+TEST(GlTFSanityTests, ImportMeshQuantization)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    // A 4 x 2 quad: SHORT positions (stride 8), normalized UNSIGNED_SHORT texture coordinates,
+    // normalized BYTE normals (0, 0, -127) (stride 4) and UNSIGNED_SHORT indices.
+    const std::filesystem::path gltfPath = tmp.path / "quantized.gltf";
+    writeFile(gltfPath, R"({
+  "asset": { "version": "2.0" },
+  "extensionsUsed": [ "KHR_mesh_quantization" ],
+  "extensionsRequired": [ "KHR_mesh_quantization" ],
+  "scene": 0,
+  "scenes": [ { "nodes": [ 0 ] } ],
+  "nodes": [ { "mesh": 0 } ],
+  "meshes": [ { "name": "Quad", "primitives": [
+    { "attributes": { "POSITION": 0, "TEXCOORD_0": 1, "NORMAL": 2 }, "indices": 3 } ] } ],
+  "buffers": [ { "byteLength": 76, "uri": "data:application/octet-stream;base64,/v///wAAAAACAP//AAAAAAIAAQAAAAAA/v8BAAAAAAAAAP//////////AAAAAAAAAACBAAAAgQAAAIEAAACBAAAAAQACAAAAAgADAA==" } ],
+  "bufferViews": [
+    { "buffer": 0, "byteOffset": 0, "byteLength": 32, "byteStride": 8 },
+    { "buffer": 0, "byteOffset": 32, "byteLength": 16 },
+    { "buffer": 0, "byteOffset": 48, "byteLength": 16, "byteStride": 4 },
+    { "buffer": 0, "byteOffset": 64, "byteLength": 12 } ],
+  "accessors": [
+    { "bufferView": 0, "componentType": 5122, "count": 4, "type": "VEC3",
+      "min": [ -2, -1, 0 ], "max": [ 2, 1, 0 ] },
+    { "bufferView": 1, "componentType": 5123, "normalized": true, "count": 4, "type": "VEC2" },
+    { "bufferView": 2, "componentType": 5120, "normalized": true, "count": 4, "type": "VEC3" },
+    { "bufferView": 3, "componentType": 5123, "count": 6, "type": "SCALAR" } ]
+})");
+    UsdStageRefPtr stage = openAssetStage(gltfPath.string());
+    ASSERT_TRUE(stage);
+
+    UsdGeomMesh mesh;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        if (prim.IsA<UsdGeomMesh>()) {
+            mesh = UsdGeomMesh(prim);
+        }
+    }
+    ASSERT_TRUE(mesh);
+    VtVec3fArray points;
+    ASSERT_TRUE(mesh.GetPointsAttr().Get(&points));
+    ASSERT_EQ(points.size(), 4u);
+    EXPECT_EQ(points[0], GfVec3f(-2.0f, -1.0f, 0.0f));
+    EXPECT_EQ(points[2], GfVec3f(2.0f, 1.0f, 0.0f));
+
+    UsdGeomPrimvarsAPI primvars(mesh.GetPrim());
+    VtVec3fArray normals;
+    ASSERT_TRUE(primvars.GetPrimvar(TfToken("normals")).ComputeFlattened(&normals));
+    ASSERT_FALSE(normals.empty());
+    for (const GfVec3f& n : normals) {
+        EXPECT_EQ(n, GfVec3f(0.0f, 0.0f, -1.0f));
+    }
+    VtVec2fArray st;
+    ASSERT_TRUE(primvars.GetPrimvar(TfToken("st")).ComputeFlattened(&st));
+    ASSERT_EQ(st.size(), 4u);
+    // V is flipped on import
+    EXPECT_EQ(st[0], GfVec2f(0.0f, 0.0f));
+    EXPECT_EQ(st[2], GfVec2f(1.0f, 1.0f));
+}
+
 // KHR_materials_coat: maps directly to OpenPBR coat_weight, coat_roughness, and coat_ior.
 TEST(GlTFSanityTests, ImportExtCoat)
 {
