@@ -4065,6 +4065,97 @@ TEST(GlTFSanityTests, ImportWritesGltfPbrExtensionValues)
     EXPECT_TRUE(getOpenPbrSurfacePrim(openPbrStage, materialPath.GetString()));
 }
 
+// With writeGltfPbr, COLOR_0 multiplies the gltf_pbr base color, and its alpha multiplies the
+// alpha unless the material is opaque, through the displayColor and displayOpacity primvars.
+// Materials of primitives without COLOR_0 are not multiplied.
+TEST(GlTFSanityTests, ImportWritesGltfPbrVertexColor)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const float data[] = { 0, 0, 0, 1,    0, 0, 0, 1,    0,               // POSITION
+                           1, 0, 0, 0.5f, 0, 1, 0, 0.5f, 0, 0, 1, 0.5f }; // COLOR_0
+    writeFile(tmp.path / "vertex_color.bin",
+              std::string(reinterpret_cast<const char*>(data), sizeof(data)));
+    writeFile(tmp.path / "vertex_color.gltf", R"({
+        "asset": { "version": "2.0" },
+        "buffers": [ { "uri": "vertex_color.bin", "byteLength": 84 } ],
+        "bufferViews": [ { "buffer": 0, "byteLength": 36 },
+                         { "buffer": 0, "byteOffset": 36, "byteLength": 48 } ],
+        "accessors": [ { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                         "min": [ 0, 0, 0 ], "max": [ 1, 1, 0 ] },
+                       { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC4" } ],
+        "materials": [ { "name": "Blend", "alphaMode": "BLEND",
+                         "pbrMetallicRoughness": { "baseColorFactor": [ 0.5, 0.5, 0.5, 0.75 ] } },
+                       { "name": "Opaque" },
+                       { "name": "Plain", "alphaMode": "BLEND" } ],
+        "meshes": [ { "primitives": [
+            { "attributes": { "POSITION": 0, "COLOR_0": 1 }, "material": 0 },
+            { "attributes": { "POSITION": 0, "COLOR_0": 1 }, "material": 1 },
+            { "attributes": { "POSITION": 0 }, "material": 2 } ] } ],
+        "nodes": [ { "mesh": 0 } ],
+        "scenes": [ { "nodes": [ 0 ] } ],
+        "scene": 0
+    })");
+    UsdStageRefPtr stage =
+      openAssetStage((tmp.path / "vertex_color.gltf").string(), "writeGltfPbr=true");
+    ASSERT_TRUE(stage);
+    const SdfPath materialsPath =
+      stage->GetDefaultPrim().GetPath().AppendChild(TfToken("Materials"));
+    auto surfaceOf = [&](const char* material) {
+        return stage->GetPrimAtPath(
+          materialsPath.AppendPath(SdfPath(std::string(material) + "/GltfPbr/GltfPbr")));
+    };
+    const UsdPrim blend = surfaceOf("Blend");
+    const UsdPrim opaque = surfaceOf("Opaque");
+    const UsdPrim plain = surfaceOf("Plain");
+    ASSERT_TRUE(blend);
+    ASSERT_TRUE(opaque);
+    ASSERT_TRUE(plain);
+
+    // Checks that input is a multiply of a constant by a geompropvalue reader of primvar.
+    auto expectPrimvarMultiply = [&](const UsdPrim& surface,
+                                     const char* input,
+                                     const char* multiplyId,
+                                     const char* readerId,
+                                     const std::string& primvar,
+                                     const VtValue& constant) {
+        SCOPED_TRACE(input);
+        const UsdPrim multiply = stage->GetPrimAtPath(connectedPrimPath(surface, input));
+        ASSERT_TRUE(multiply);
+        EXPECT_EQ(shaderId(multiply), TfToken(multiplyId));
+        VtValue in1;
+        EXPECT_TRUE(UsdShadeShader(multiply).GetInput(TfToken("in1")).Get(&in1));
+        EXPECT_EQ(in1, constant);
+        const UsdPrim reader = stage->GetPrimAtPath(connectedPrimPath(multiply, "in2"));
+        ASSERT_TRUE(reader);
+        EXPECT_EQ(shaderId(reader), TfToken(readerId));
+        std::string geomprop;
+        EXPECT_TRUE(UsdShadeShader(reader).GetInput(TfToken("geomprop")).Get(&geomprop));
+        EXPECT_EQ(geomprop, primvar);
+    };
+    expectPrimvarMultiply(blend,
+                          "base_color",
+                          "ND_multiply_color3",
+                          "ND_geompropvalue_color3",
+                          "displayColor",
+                          VtValue(GfVec3f(0.5f)));
+    expectPrimvarMultiply(blend,
+                          "alpha",
+                          "ND_multiply_float",
+                          "ND_geompropvalue_float",
+                          "displayOpacity",
+                          VtValue(0.75f));
+    expectPrimvarMultiply(opaque,
+                          "base_color",
+                          "ND_multiply_color3",
+                          "ND_geompropvalue_color3",
+                          "displayColor",
+                          VtValue(GfVec3f(1.0f)));
+    EXPECT_TRUE(connectedPrimPath(opaque, "alpha").IsEmpty());
+    EXPECT_TRUE(connectedPrimPath(plain, "base_color").IsEmpty());
+    EXPECT_TRUE(connectedPrimPath(plain, "alpha").IsEmpty());
+}
+
 // Finite KHR values whose converted translation overflows a float are ignored rather than
 // authored as infinite.
 TEST(GlTFSanityTests, TextureTransformImportRejectsOverflow)

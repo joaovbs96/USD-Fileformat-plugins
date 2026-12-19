@@ -344,6 +344,34 @@ public:
         connectSurface(input, SdfValueTypeNames->Float3, normal);
     }
 
+    // source, or value when source is empty, times a primvar read with a geompropvalue node whose
+    // default of 1 leaves the input unchanged on meshes without the primvar
+    SdfPath multiplyByPrimvar(const std::string& input,
+                              const std::string& primvar,
+                              bool isFloat,
+                              const SdfPath& source,
+                              const VtValue& value)
+    {
+        const SdfValueTypeName type =
+          isFloat ? SdfValueTypeNames->Float : SdfValueTypeNames->Color3f;
+        SdfPath reader = createNode(TfToken(primvar + "_reader"),
+                                    isFloat ? "ND_geompropvalue_float" : "ND_geompropvalue_color3",
+                                    type);
+        setValue(reader.GetPrimPath(), "geomprop", VtValue(primvar), SdfValueTypeNames->String);
+        setValue(
+          reader.GetPrimPath(), "default", isFloat ? VtValue(1.0f) : VtValue(GfVec3f(1.0f)), type);
+        SdfPath product = createNode(TfToken(input + "_times_" + primvar),
+                                     isFloat ? "ND_multiply_float" : "ND_multiply_color3",
+                                     type);
+        if (source.IsEmpty()) {
+            setValue(product.GetPrimPath(), "in1", value, type);
+        } else {
+            connect(product.GetPrimPath(), "in1", type, source);
+        }
+        connect(product.GetPrimPath(), "in2", type, reader);
+        return product;
+    }
+
     // One channel of a color4 or vector3 lookup
     SdfPath extract(const SdfPath& lookup, const std::string& name, int channel)
     {
@@ -423,8 +451,13 @@ findExtension(const tinygltf::Material& material, const char* name)
     return it != material.extensions.end() ? &it->second : nullptr;
 }
 
+// multiplyColor and multiplyOpacity multiply the base color and the alpha by the displayColor and
+// displayOpacity primvars, which hold COLOR_0
 void
-writeGltfPbrNetwork(GltfPbrNetwork& n, const tinygltf::Material& material)
+writeGltfPbrNetwork(GltfPbrNetwork& n,
+                    const tinygltf::Material& material,
+                    bool multiplyColor,
+                    bool multiplyOpacity)
 {
     const tinygltf::PbrMetallicRoughness& pbr = material.pbrMetallicRoughness;
 
@@ -443,16 +476,20 @@ writeGltfPbrNetwork(GltfPbrNetwork& n, const tinygltf::Material& material)
               "color4",
               baseColorFactor == GfVec4f(1.0f) ? VtValue() : VtValue(baseColorFactor),
               true);
+    const GfVec3f baseColorRgb(baseColorFactor[0], baseColorFactor[1], baseColorFactor[2]);
+    SdfPath rgb;
     if (!baseColor.IsEmpty()) {
-        SdfPath rgb = n.createNode(
+        rgb = n.createNode(
           TfToken("base_color_rgb"), "ND_convert_color4_color3", SdfValueTypeNames->Color3f);
         n.connect(rgb.GetPrimPath(), "in", SdfValueTypeNames->Color4f, baseColor);
+    }
+    if (multiplyColor) {
+        rgb = n.multiplyByPrimvar("base_color", "displayColor", false, rgb, VtValue(baseColorRgb));
+    }
+    if (!rgb.IsEmpty()) {
         n.connectSurface("base_color", SdfValueTypeNames->Color3f, rgb);
     } else {
-        n.setSurfaceValue(
-          "base_color",
-          VtValue(GfVec3f(baseColorFactor[0], baseColorFactor[1], baseColorFactor[2])),
-          SdfValueTypeNames->Color3f);
+        n.setSurfaceValue("base_color", VtValue(baseColorRgb), SdfValueTypeNames->Color3f);
     }
     if (alphaMode != 0) {
         n.setSurfaceValue("alpha_mode", VtValue(alphaMode), SdfValueTypeNames->Int);
@@ -461,9 +498,16 @@ writeGltfPbrNetwork(GltfPbrNetwork& n, const tinygltf::Material& material)
                               VtValue(static_cast<float>(material.alphaCutoff)),
                               SdfValueTypeNames->Float);
         }
+        SdfPath alpha;
         if (!baseColor.IsEmpty()) {
-            n.connectSurface(
-              "alpha", SdfValueTypeNames->Float, n.extract(baseColor, "alpha_channel", 3));
+            alpha = n.extract(baseColor, "alpha_channel", 3);
+        }
+        if (multiplyOpacity) {
+            alpha = n.multiplyByPrimvar(
+              "alpha", "displayOpacity", true, alpha, VtValue(baseColorFactor[3]));
+        }
+        if (!alpha.IsEmpty()) {
+            n.connectSurface("alpha", SdfValueTypeNames->Float, alpha);
         } else {
             n.setSurfaceValue("alpha", VtValue(baseColorFactor[3]), SdfValueTypeNames->Float);
         }
@@ -672,9 +716,20 @@ writeGltfPbrMaterials(const tinygltf::Model& gltf,
         TF_DEBUG_MSG(
           FILE_FORMAT_GLTF, "Writing gltf_pbr network for material %s\n", materialPath.GetText());
 
+        // The importer flags the materials of primitives with COLOR_0
+        bool multiplyColor = false;
+        bool multiplyOpacity = false;
+        if (i < usd.openPbrMaterials.size()) {
+            multiplyColor = usd.openPbrMaterials[i].multiplyDisplayColor;
+            multiplyOpacity = usd.openPbrMaterials[i].multiplyDisplayOpacity;
+        } else if (i < usd.materials.size()) {
+            multiplyColor = usd.materials[i].multiplyDisplayColor;
+            multiplyOpacity = usd.materials[i].multiplyDisplayOpacity;
+        }
+
         GltfPbrNetwork network(
           gltf, usd, textureImages, srcAssetFilename, sdfData, materialPath, material.name);
-        writeGltfPbrNetwork(network, material);
+        writeGltfPbrNetwork(network, material, multiplyColor, multiplyOpacity);
         createShaderOutput(
           sdfData, materialPath, "mtlx:surface", SdfValueTypeNames->Token, network.surfaceOutput());
 
