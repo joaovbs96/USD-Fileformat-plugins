@@ -719,10 +719,47 @@ _writePoints(SdfAbstractData* sdfData, const SdfPath& parentPath, const Mesh& me
     };
 
     createAttr(UsdGeomTokens->points, SdfValueTypeNames->Point3fArray, mesh.points);
-    SdfPath widthsAttrPath =
-      createAttr(UsdGeomTokens->widths, SdfValueTypeNames->FloatArray, mesh.pointWidths);
-    setAttributeMetadata(
-      sdfData, widthsAttrPath, UsdGeomTokens->interpolation, VtValue(UsdGeomTokens->vertex));
+    // Without widths, consumers use their default point size
+    if (!mesh.pointWidths.empty()) {
+        SdfPath widthsAttrPath =
+          createAttr(UsdGeomTokens->widths, SdfValueTypeNames->FloatArray, mesh.pointWidths);
+        setAttributeMetadata(
+          sdfData, widthsAttrPath, UsdGeomTokens->interpolation, VtValue(UsdGeomTokens->vertex));
+    }
+
+    _writePrimvars(sdfData, primPath, mesh);
+
+    return primPath;
+}
+
+SdfPath
+_writeLinearCurves(SdfAbstractData* sdfData, const SdfPath& parentPath, const Mesh& mesh)
+{
+    SdfPath primPath =
+      createPrimSpec(sdfData, parentPath, TfToken(mesh.name), UsdGeomTokens->BasisCurves);
+    TF_DEBUG_MSG(FILE_FORMAT_UTIL, "write curves: path=%s\n", primPath.GetString().c_str());
+
+    if (!mesh.displayName.empty()) {
+        setPrimMetadata(sdfData, primPath, SdfFieldKeys->DisplayName, VtValue(mesh.displayName));
+    }
+
+    auto createAttr = [&](const TfToken& name,
+                          const SdfValueTypeName& type,
+                          const auto& value,
+                          bool uniform = false) {
+        SdfVariability variability =
+          uniform ? PXR_NS::SdfVariabilityUniform : PXR_NS::SdfVariabilityVarying;
+        SdfPath p = createAttributeSpec(sdfData, primPath, name, type, variability);
+        setAttributeDefaultValue(sdfData, p, value, type);
+    };
+
+    if (mesh.markedInvisible) {
+        createAttr(UsdGeomTokens->visibility, SdfValueTypeNames->Token, UsdGeomTokens->invisible);
+    }
+
+    createAttr(UsdGeomTokens->type, SdfValueTypeNames->Token, UsdGeomTokens->linear, true);
+    createAttr(UsdGeomTokens->points, SdfValueTypeNames->Point3fArray, mesh.points);
+    createAttr(UsdGeomTokens->curveVertexCounts, SdfValueTypeNames->IntArray, mesh.faces);
 
     _writePrimvars(sdfData, primPath, mesh);
 
@@ -876,7 +913,11 @@ _writePointsOrMesh(WriteSdfContext& ctx,
                    const SdfPath& skeletonPath = SdfPath::EmptyPath())
 {
     if (mesh.asPoints) {
-        _writePoints(ctx.sdfData, parentPath, mesh);
+        SdfPath pointsPath = _writePoints(ctx.sdfData, parentPath, mesh);
+        _bindMeshMaterial(ctx.sdfData, pointsPath, ctx.materialMap, mesh);
+    } else if (mesh.asCurves) {
+        SdfPath curvesPath = _writeLinearCurves(ctx.sdfData, parentPath, mesh);
+        _bindMeshMaterial(ctx.sdfData, curvesPath, ctx.materialMap, mesh);
     } else {
         SdfPath meshPath =
           _writeMesh(ctx.sdfData, parentPath, ctx.materialMap, mesh, mesh.name, skeletonPath);
@@ -897,8 +938,8 @@ _writeInstancedMesh(WriteSdfContext& ctx,
                         meshName.c_str());
         return;
     }
-    if (mesh.asPoints) {
-        TF_CODING_ERROR("Trying to write instanced points %s/%s, which is not supported",
+    if (mesh.asPoints || mesh.asCurves) {
+        TF_CODING_ERROR("Trying to write instanced points or curves %s/%s, which is not supported",
                         parentPath.GetText(),
                         meshName.c_str());
         return;
@@ -1152,7 +1193,7 @@ _writeNode(WriteSdfContext& ctx, const SdfPath& primPath, const Node& node)
             return false;
         }
         const Mesh& mesh = ctx.usdData->meshes[meshIndex];
-        if (!mesh.asPoints && !mesh.instanceable) {
+        if (!mesh.asPoints && !mesh.asCurves && !mesh.instanceable) {
             _writeMesh(ctx.sdfData,
                        primPath.GetParentPath(),
                        ctx.materialMap,

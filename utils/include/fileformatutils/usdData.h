@@ -203,6 +203,9 @@ struct USDFFUTILS_API Mesh
     bool doubleSided = false;
     bool instanceable = false;
     bool asPoints = false;
+    // Written as linear UsdGeomBasisCurves: `faces` holds the curve vertex counts, and each curve
+    // uses the next `points` in order, since curve points are not indexed
+    bool asCurves = false;
     bool asGsplats = false;
     bool isRigid = false;
     int influenceCount = 1;

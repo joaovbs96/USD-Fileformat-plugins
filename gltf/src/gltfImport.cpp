@@ -2941,6 +2941,43 @@ validateAttributeAccessorType(const tinygltf::Model& model,
     return true;
 }
 
+// Points and curves have no vertex indices in USD: replaces each vertex attribute of the mesh with
+// its values at `mesh.indices`, in index order, and clears the indices.
+void
+expandIndexedVertices(Mesh& mesh)
+{
+    const size_t vertexCount = mesh.points.size();
+    auto expand = [&](auto& values, size_t elementSize = 1) {
+        if (values.size() != vertexCount * elementSize) {
+            return;
+        }
+        std::remove_reference_t<decltype(values)> expanded(mesh.indices.size() * elementSize);
+        for (size_t i = 0; i < mesh.indices.size(); i++) {
+            for (size_t k = 0; k < elementSize; k++) {
+                expanded[i * elementSize + k] = values[mesh.indices[i] * elementSize + k];
+            }
+        }
+        values = std::move(expanded);
+    };
+    expand(mesh.normals.values);
+    expand(mesh.tangents.values);
+    expand(mesh.bitangents.values);
+    expand(mesh.uvs.values);
+    for (Primvar<GfVec2f>& uvs : mesh.extraUVSets) {
+        expand(uvs.values);
+    }
+    for (Primvar<GfVec3f>& colors : mesh.colors) {
+        expand(colors.values);
+    }
+    for (Primvar<float>& opacities : mesh.opacities) {
+        expand(opacities.values);
+    }
+    expand(mesh.joints, mesh.influenceCount);
+    expand(mesh.weights, mesh.influenceCount);
+    expand(mesh.points);
+    mesh.indices.clear();
+}
+
 void
 importMeshes(ImportGltfContext& ctx)
 {
@@ -3224,19 +3261,49 @@ importMeshes(ImportGltfContext& ctx)
                     break;
                 }
                 case TINYGLTF_MODE_POINTS:
+                    getIndices(*ctx.gltf, indicesIndex, mesh.points.size(), mesh.indices);
+                    mesh.asPoints = true;
+
+                    break;
                 case TINYGLTF_MODE_LINE:
+                    getIndices(*ctx.gltf, indicesIndex, mesh.points.size(), mesh.indices);
+                    mesh.asCurves = true;
+
+                    if (mesh.indices.size() % 2 != 0) {
+                        TF_WARN("GLTF LINES primitive has an odd number of indices\n");
+                        mesh.indices.pop_back();
+                    }
+                    mesh.faces = PXR_NS::VtArray<int>(mesh.indices.size() / 2, 2);
+
+                    break;
                 case TINYGLTF_MODE_LINE_LOOP:
                 case TINYGLTF_MODE_LINE_STRIP:
-                default:
                     getIndices(*ctx.gltf, indicesIndex, mesh.points.size(), mesh.indices);
+                    mesh.asCurves = true;
 
+                    if (mesh.indices.size() < 2) {
+                        TF_WARN("GLTF LINE_STRIP or LINE_LOOP primitive has fewer than 2 "
+                                "indices\n");
+                        mesh.indices.clear();
+                        break;
+                    }
+                    // A loop is a strip that returns to its first vertex
+                    if (primitive.mode == TINYGLTF_MODE_LINE_LOOP) {
+                        mesh.indices.push_back(mesh.indices[0]);
+                    }
+                    mesh.faces = PXR_NS::VtArray<int>(1, mesh.indices.size());
+
+                    break;
+                default:
                     TF_WARN("Encountered GLTF primitive with unsupported mode %d\n",
                             primitive.mode);
 
                     break;
             }
-            removeIncompleteTriangles(mesh.indices, mesh.points.size(), mesh.displayName);
-            mesh.faces = PXR_NS::VtArray<int>(mesh.indices.size() / 3, 3);
+            if (!mesh.asPoints && !mesh.asCurves) {
+                removeIncompleteTriangles(mesh.indices, mesh.points.size(), mesh.displayName);
+                mesh.faces = PXR_NS::VtArray<int>(mesh.indices.size() / 3, 3);
+            }
 
             importMeshJointWeights(*ctx.gltf, primitive, mesh);
 
@@ -3252,6 +3319,9 @@ importMeshes(ImportGltfContext& ctx)
                 auto [opacityIndex, opacityPV] = ctx.usd->addOpacitySet(meshIndex);
                 opacityPV.values = opacity;
                 opacityPV.interpolation = UsdGeomTokens->vertex;
+            }
+            if (mesh.asPoints || mesh.asCurves) {
+                expandIndexedVertices(mesh);
             }
             if (primitive.material >= 0) {
                 if (static_cast<int>(ctx.gltf->materials.size()) > primitive.material) {
@@ -4450,7 +4520,11 @@ checkMeshInstancing(ImportGltfContext& ctx)
                             ctx.usd->meshes.size());
                     continue;
                 }
-                ctx.usd->meshes[primitiveIdx].instanceable = true;
+                // Points and curves cannot be written as instances, so each use gets its own
+                if (!ctx.usd->meshes[primitiveIdx].asPoints &&
+                    !ctx.usd->meshes[primitiveIdx].asCurves) {
+                    ctx.usd->meshes[primitiveIdx].instanceable = true;
+                }
             }
         }
 
