@@ -709,6 +709,13 @@ importTextureTransform(const tinygltf::ExtensionMap& extensions, Input& input)
     }
 
     const tinygltf::Value& value = posIt->second;
+
+    // When present, the extension's texCoord overrides the texture info's texCoord
+    const tinygltf::Value& texCoord = value.Get("texCoord");
+    if (texCoord.IsInt() && texCoord.Get<int>() >= 0) {
+        input.uvIndex = texCoord.Get<int>();
+    }
+
     const tinygltf::Value& rotation = value.Get("rotation");
     const tinygltf::Value& scale = value.Get("scale");
     const tinygltf::Value& offset = value.Get("offset");
