@@ -13,7 +13,9 @@ governing permissions and limitations under the License.
 #include <common_gtest_fs.h>
 #include <fileformatutils/layerRead.h>
 #include <fileformatutils/test.h>
+#include <fstream>
 #include <gtest/gtest.h>
+#include <obj.h>
 #include <pxr/usd/ar/asset.h>
 #include <pxr/usd/ar/resolver.h>
 #include <pxr/usd/sdf/assetPath.h>
@@ -22,6 +24,7 @@ governing permissions and limitations under the License.
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usd/stage.h>
 #include <pxr/usd/usdShade/material.h>
+#include <sstream>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -279,4 +282,27 @@ TEST(OBJSanityTests, MtlMapOptionValuesAreNotPartOfTheFileName)
     EXPECT_EQ(imported.images[opacity.image].uri.find(' '), std::string::npos)
       << imported.images[opacity.image].uri;
     EXPECT_EQ(opacity.channel, AdobeTokens->g);
+}
+
+// The transmission filter is written as Tf; Tr is the transparency keyword.
+TEST(OBJSanityTests, WriteMtlTransmissionFilterAsTf)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    Obj obj;
+    ObjMaterial material("m");
+    material.tf = GfVec3f(0.25f, 0.5f, 0.75f);
+    obj.materials.push_back(material);
+    ObjMaterialLibrary library;
+    library.filename = "filter.mtl";
+    library.materials.push_back(0);
+    obj.libraries.push_back(library);
+    ASSERT_TRUE(writeObj(obj, (tmp.path / "filter.obj").string(), false));
+
+    std::ifstream file(tmp.path / "filter.mtl");
+    std::stringstream text;
+    text << file.rdbuf();
+    EXPECT_NE(text.str().find("Tf 0.25 0.5 0.75"), std::string::npos) << text.str();
+    EXPECT_EQ(text.str().find("Tr "), std::string::npos) << text.str();
 }

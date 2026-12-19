@@ -19,6 +19,7 @@ governing permissions and limitations under the License.
 /// mtl: http://paulbourke.net/dataformats/mtl/
 /// pbr-extension: http://exocortex.com/blog/extending_wavefront_mtl_to_support_pbr
 
+#include "api.h"
 #include <fileformatutils/usdData.h>
 #include <pxr/base/gf/vec3f.h>
 #include <pxr/pxr.h>
@@ -211,7 +212,7 @@ readObj(Obj& obj, const std::vector<char>& data);
 
 /// \fn writeObj
 /// \brief Write an obj from `obj` to the file `filename`.
-bool
+USDOBJ_API bool
 writeObj(const Obj& obj, const std::string& filename, bool sameMaterialName);
 
 /// \fn writeObj

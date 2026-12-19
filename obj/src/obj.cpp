@@ -2094,7 +2094,7 @@ writeObjMaterials(const Obj& obj, const ObjMaterialLibrary& library, std::fstrea
             ss << "Ks " << m.ks[0] << " " << m.ks[1] << " " << m.ks[2] << "\n";
         }
         if (m.tf != PXR_NS::GfVec3f(-1)) {
-            ss << "Tr " << m.tf[0] << " " << m.tf[1] << " " << m.tf[2] << "\n";
+            ss << "Tf " << m.tf[0] << " " << m.tf[1] << " " << m.tf[2] << "\n";
         }
         if (m.illum != -1) {
             ss << "illum " << m.illum << "\n";
