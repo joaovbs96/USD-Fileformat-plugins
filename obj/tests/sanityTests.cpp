@@ -11,6 +11,7 @@ governing permissions and limitations under the License.
 */
 #include <common_gtest_args.h>
 #include <common_gtest_fs.h>
+#include <fileformatutils/images.h>
 #include <fileformatutils/layerRead.h>
 #include <fileformatutils/test.h>
 #include <gtest/gtest.h>
@@ -19,7 +20,11 @@ governing permissions and limitations under the License.
 #include <pxr/usd/sdf/assetPath.h>
 #include <pxr/usd/usd/attribute.h>
 #include <pxr/usd/usd/prim.h>
+#include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usd/stage.h>
+
+#include <algorithm>
+#include <set>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -104,4 +109,63 @@ TEST(OBJSanityTests, MtlBumpMultiplierBakesDistinctNormalMaps)
     EXPECT_GE(normalImageOf("strong"), 0);
     EXPECT_NE(normalImageOf("plain"), normalImageOf("strong"));
     EXPECT_EQ(normalImageOf("strong"), normalImageOf("strongToo"));
+}
+
+// The slope of the normal baked from a bump map is the height difference per texel times -bm.
+TEST(OBJSanityTests, MtlBumpSlopeIsHeightDifferencePerTexel)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    // A ramp rising by 0.2 per texel
+    Image height;
+    ASSERT_TRUE(height.allocate(4, 1, 4));
+    for (int x = 0; x < 4; ++x) {
+        for (int c = 0; c < 3; ++c) {
+            height.pixels[4 * x + c] = 0.2f * x;
+        }
+        height.pixels[4 * x + 3] = 1.0f;
+    }
+    ImageAsset heightAsset;
+    heightAsset.format = ImageFormatPng;
+    ASSERT_TRUE(height.write(heightAsset));
+    writeFile(tmp.path / "ramp.png",
+              std::string(heightAsset.image.begin(), heightAsset.image.end()));
+    writeFile(tmp.path / "ramp.mtl",
+              "newmtl plain\nbump ramp.png\nnewmtl strong\nbump -bm 2 ramp.png\n");
+    writeFile(tmp.path / "ramp.obj",
+              "mtllib ramp.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "vt 0 0\nvt 1 0\nvt 0 1\n"
+              "usemtl plain\nf 1/1 2/2 3/3\n"
+              "usemtl strong\nf 1/1 2/2 3/3\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "ramp.obj").string());
+    ASSERT_TRUE(stage);
+
+    // The red channel of each baked normal map, which encodes x as x / 2 + 0.5
+    std::vector<float> reds;
+    std::set<std::string> files;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        for (const UsdAttribute& attr : prim.GetAttributes()) {
+            SdfAssetPath path;
+            if (!attr.Get(&path) || path.GetAssetPath().find("bump2Normal") == std::string::npos ||
+                !files.insert(path.GetAssetPath()).second) {
+                continue;
+            }
+            std::shared_ptr<ArAsset> asset =
+              ArGetResolver().OpenAsset(ArResolvedPath(path.GetResolvedPath()));
+            ASSERT_TRUE(asset) << path.GetAssetPath();
+            ImageAsset normalAsset;
+            normalAsset.format = ImageFormatPng;
+            std::shared_ptr<const char> bytes = asset->GetBuffer();
+            normalAsset.image.assign(bytes.get(), bytes.get() + asset->GetSize());
+            Image normal;
+            ASSERT_TRUE(normal.read(normalAsset, 3));
+            reds.push_back(normal.pixels[3 * 2]);
+        }
+    }
+    ASSERT_EQ(reds.size(), 2u);
+    std::sort(reds.begin(), reds.end());
+    EXPECT_NEAR(reds[0], 0.5f - 0.2f * 2 / 2, 0.01f);
+    EXPECT_NEAR(reds[1], 0.5f - 0.2f / 2, 0.01f);
 }
