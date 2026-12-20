@@ -14,8 +14,6 @@ governing permissions and limitations under the License.
 #include <fileformatutils/common.h>
 #include <fileformatutils/featureFlags.h>
 #include <fileformatutils/images.h>
-// needed for kAsmToOpenPbrEmissionFactor, should be refactored and moved to a common header file
-#include <fileformatutils/layerWriteShared.h>
 #include <fileformatutils/materials.h>
 #include <pxr/pxr.h>
 #include <pxr/usd/usdGeom/scope.h>
@@ -279,8 +277,9 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 importMaterialProperty(ObjMap(), ior, TfToken(), m.ni, 1.5f);
 
                 importEmissive(m, inputTranslator, diffuse, um.emission_color);
+                // Ke is the emitted color itself, so it is not scaled
                 if (!um.emission_color.isEmpty()) {
-                    um.emission_luminance = Input{ VtValue(kAsmToOpenPbrEmissionFactor) };
+                    um.emission_luminance = Input{ VtValue(1.0f) };
                 }
 
                 // mapOpacity is a mdl driven map and is a gray scale texture, it can always be read
