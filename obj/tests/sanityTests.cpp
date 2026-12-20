@@ -59,3 +59,33 @@ TEST(OBJSanityTests, MtlEmissionIsNotScaled)
     }
     EXPECT_EQ(shaderCount, 1u);
 }
+
+// UsdPreviewSurface takes Ke as its emissive color, without the factor of ASM emission.
+TEST(OBJSanityTests, MtlEmissionPreviewIsKe)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeFile(tmp.path / "emissive.mtl", "newmtl light\nKd 0 0 0\nKe 2 2 2\n");
+    writeFile(tmp.path / "emissive.obj",
+              "mtllib emissive.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl light\nf 1 2 3\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "emissive.obj").string());
+    ASSERT_TRUE(stage);
+
+    size_t shaderCount = 0;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        UsdShadeShader shader(prim);
+        TfToken id;
+        if (!shader || !shader.GetShaderId(&id) || id != "UsdPreviewSurface") {
+            continue;
+        }
+        shaderCount++;
+        UsdShadeInput input = shader.GetInput(TfToken("emissiveColor"));
+        ASSERT_TRUE(input);
+        GfVec3f emission(0.0f);
+        for (const UsdAttribute& attr : input.GetValueProducingAttributes()) {
+            attr.Get(&emission);
+        }
+        EXPECT_FLOAT_EQ(emission[0], 2.0f);
+    }
+    EXPECT_EQ(shaderCount, 1u);
+}

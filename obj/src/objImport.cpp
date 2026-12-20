@@ -280,6 +280,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 // Ke is the emitted color itself, so it is not scaled
                 if (!um.emission_color.isEmpty()) {
                     um.emission_luminance = Input{ VtValue(1.0f) };
+                    um.emissionLuminanceIsUnscaled = true;
                 }
 
                 // mapOpacity is a mdl driven map and is a gray scale texture, it can always be read

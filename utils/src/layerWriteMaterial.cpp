@@ -237,7 +237,9 @@ _createEmissiveColorInput(const OpenPbrMaterial& material)
         luminanceValue = material.emission_luminance.value.UncheckedGet<float>();
         // Multiply by a factor to convert OpenPBR's emission_luminance.
         // Without this, emission might be very blown out.
-        luminanceValue *= kOpenPbrToAsmEmissionFactor;
+        if (!material.emissionLuminanceIsUnscaled) {
+            luminanceValue *= kOpenPbrToAsmEmissionFactor;
+        }
     }
 
     Input emissiveColor = material.emission_color;

@@ -602,6 +602,10 @@ struct USDFFUTILS_API OpenPbrMaterial
     // export
     bool isUnlit = false;
 
+    // Set when emission_luminance does not follow the 1000 nit convention of ASM emission, so
+    // UsdPreviewSurface takes the emission without converting it back
+    bool emissionLuminanceIsUnscaled = false;
+
     // Pass-through attributes, keyed by namespaced attribute name. Entries with an invalid name,
     // a type mismatch, or a name the writer already authored on the prim are skipped.
     std::map<std::string, CustomAttribute> customAttributes;
