@@ -5503,3 +5503,27 @@ TEST(GlTFSanityTests, ExportTexturedMaterialIgnoresReaderFallback)
         EXPECT_NEAR(factor[3], 0.5, 1e-6);
     }
 }
+
+// A texture whose image cannot be loaded is ignored, so the material keeps its factor.
+TEST(GlTFSanityTests, MissingTextureKeepsFactor)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    UsdStageRefPtr stage = openAssetStage(
+      writeSpecGlossMaterialsGltf(tmp.path, { R"({ "name": "Missing", "pbrMetallicRoughness": {
+                                         "baseColorFactor": [ 0.2, 0.4, 0.6, 1 ],
+                                         "baseColorTexture": { "index": 0 } } })" })
+        .string());
+    ASSERT_TRUE(stage);
+    EXPECT_FALSE(findStageTexture(stage, "diffuse"));
+
+    UsdPrim shader = getOpenPbrSurfacePrim(stage, "/specgloss/Materials/Missing");
+    if (!shader) {
+        GTEST_SKIP() << "OpenPBR surface shader not present (non-OpenPBR mode?)";
+    }
+    GfVec3f baseColor(0.0f);
+    ASSERT_TRUE(getShaderInput(shader, "base_color", &baseColor)) << "base_color is missing";
+    EXPECT_NEAR(baseColor[0], 0.2f, 1e-5f);
+    EXPECT_NEAR(baseColor[1], 0.4f, 1e-5f);
+    EXPECT_NEAR(baseColor[2], 0.6f, 1e-5f);
+}
