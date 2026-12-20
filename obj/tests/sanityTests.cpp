@@ -39,6 +39,41 @@ TEST(OBJSanityTests, LoadCube)
     ASSERT_TRUE(stage);
 }
 
+// A missing texture is ignored, so the material keeps its factor.
+TEST(OBJSanityTests, MissingTextureKeepsFactor)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeFile(tmp.path / "missing.mtl", "newmtl textured\nKd 0.2 0.4 0.6\nmap_Kd missing.png\n");
+    writeFile(tmp.path / "missing.obj",
+              "mtllib missing.mtl\nv 0 0 0\nv 1 0 0\nv 0 1 0\nusemtl textured\nf 1 2 3\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "missing.obj").string());
+    ASSERT_TRUE(stage);
+    size_t shaderCount = 0;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        UsdShadeShader shader(prim);
+        TfToken id;
+        if (!shader || !shader.GetShaderId(&id)) {
+            continue;
+        }
+        EXPECT_NE(id, TfToken("UsdUVTexture")) << prim.GetPath().GetString();
+        if (id != "ND_open_pbr_surface_surfaceshader") {
+            continue;
+        }
+        shaderCount++;
+        UsdShadeInput input = shader.GetInput(TfToken("base_color"));
+        ASSERT_TRUE(input);
+        GfVec3f baseColor(0.0f);
+        for (const UsdAttribute& attr : input.GetValueProducingAttributes()) {
+            attr.Get(&baseColor);
+        }
+        EXPECT_NEAR(baseColor[0], 0.2f, 1e-6f);
+        EXPECT_NEAR(baseColor[1], 0.4f, 1e-6f);
+        EXPECT_NEAR(baseColor[2], 0.6f, 1e-6f);
+    }
+    EXPECT_EQ(shaderCount, 1u);
+}
+
 // The OBJ and its material library are read through the asset resolver; both must load from a
 // directory whose name contains a space.
 TEST(OBJSanityTests, LoadMaterialLibraryFromDirectoryWithSpace)

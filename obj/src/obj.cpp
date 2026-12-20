@@ -1303,6 +1303,12 @@ addImage(Obj& obj,
     auto entry = std::pair<std::string, int>(filename, imageIndex);
     auto it = imageMap.insert(entry);
     if (it.second) { // image entry did not yet exist
+        // A missing image is ignored, so its map leaves the material to its factors
+        if (ArGetResolver().Resolve(parentPath + filename).empty()) {
+            TF_WARN("Image file \"%s\" is missing and ignored", (parentPath + filename).c_str());
+            it.first->second = -1;
+            return -1;
+        }
         const std::string basename = TfGetBaseName(filename);
         const std::string extension = TfGetExtension(filename);
         obj.images.push_back(ImageAsset());
