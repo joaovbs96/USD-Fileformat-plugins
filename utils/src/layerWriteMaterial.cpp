@@ -345,7 +345,7 @@ writeUsdPreviewSurface(WriteSdfContext& ctx,
 }
 
 Input
-_createEmissiveIntensityInput(const Input& emission_luminance)
+_createEmissiveIntensityInput(const Input& emission_luminance, bool isUnscaled)
 {
     if (emission_luminance.isEmpty()) {
         return {};
@@ -360,7 +360,9 @@ _createEmissiveIntensityInput(const Input& emission_luminance)
         luminanceValue = emission_luminance.value.UncheckedGet<float>();
         // Multiply by a factor to convert OpenPBR's emission_luminance.
         // Without this, emission might be very blown out.
-        luminanceValue *= kOpenPbrToAsmEmissionFactor;
+        if (!isUnscaled) {
+            luminanceValue *= kOpenPbrToAsmEmissionFactor;
+        }
     }
 
     return Input{ VtValue(luminanceValue) };
@@ -482,7 +484,8 @@ writeAsmMaterial(WriteSdfContext& ctx,
     // Note, this is just a pass through. OpenPBR does not support an anisotropy angle input
     w.input(AsmTokens->anisotropyAngle, material.anisotropyAngle);
     w.input(AsmTokens->emissiveIntensity,
-            _createEmissiveIntensityInput(material.emission_luminance));
+            _createEmissiveIntensityInput(material.emission_luminance,
+                                          material.emissionLuminanceIsUnscaled));
     w.input(AsmTokens->emissive, material.emission_color);
     w.input(AsmTokens->sheenOpacity, material.fuzz_weight);
     w.input(AsmTokens->sheenColor, material.fuzz_color);
