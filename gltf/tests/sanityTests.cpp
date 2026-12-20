@@ -782,6 +782,107 @@ TEST(GlTFSanityTests, ImportVertexColorMultipliesMaterial)
     }
 }
 
+// UsdPreviewSurface cannot multiply, so a constant base color and alpha become the fallbacks of
+// readers of the displayColor and displayOpacity primvars, which hold COLOR_0.
+TEST(GlTFSanityTests, ImportVertexColorInPreviewSurface)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const float data[] = { 0, 0, 0, 1,    0, 0, 0, 1,    0,               // POSITION
+                           1, 0, 0, 0.5f, 0, 1, 0, 0.5f, 0, 0, 1, 0.5f }; // COLOR_0
+    writeFile(tmp.path / "vertex_color.bin",
+              std::string(reinterpret_cast<const char*>(data), sizeof(data)));
+    writeFile(tmp.path / "vertex_color.gltf", R"({
+        "asset": { "version": "2.0" },
+        "buffers": [ { "uri": "vertex_color.bin", "byteLength": 84 } ],
+        "bufferViews": [ { "buffer": 0, "byteLength": 36 },
+                         { "buffer": 0, "byteOffset": 36, "byteLength": 48 } ],
+        "accessors": [ { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+                         "min": [ 0, 0, 0 ], "max": [ 1, 1, 0 ] },
+                       { "bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC4" } ],
+        "materials": [ { "name": "Blend", "alphaMode": "BLEND",
+                         "pbrMetallicRoughness": { "baseColorFactor": [ 0.5, 0.5, 0.5, 0.75 ] } },
+                       { "name": "Opaque" } ],
+        "meshes": [ { "primitives": [
+            { "attributes": { "POSITION": 0, "COLOR_0": 1 }, "material": 0 },
+            { "attributes": { "POSITION": 0, "COLOR_0": 1 }, "material": 1 } ] } ],
+        "nodes": [ { "mesh": 0 } ],
+        "scenes": [ { "nodes": [ 0 ] } ],
+        "scene": 0
+    })");
+    const std::string path = (tmp.path / "vertex_color.gltf").string();
+    UsdStageRefPtr stage = openAssetStage(path);
+    ASSERT_TRUE(stage);
+    auto surfaceOf = [&](const char* material) {
+        return UsdShadeShader(
+          stage->GetPrimAtPath(SdfPath(std::string("/vertex_color/Materials/") + material +
+                                       "/UsdPreviewSurface/UsdPreviewSurface")));
+    };
+    const UsdShadeShader blend = surfaceOf("Blend");
+    const UsdShadeShader opaque = surfaceOf("Opaque");
+    ASSERT_TRUE(blend);
+    ASSERT_TRUE(opaque);
+
+    // Returns the shader connected to an input, or an invalid shader.
+    auto source = [](const UsdShadeShader& shader, const char* name) {
+        UsdShadeInput input = shader.GetInput(TfToken(name));
+        UsdShadeShader result;
+        if (input) {
+            for (const UsdShadeConnectionSourceInfo& info : input.GetConnectedSources()) {
+                result = UsdShadeShader(info.source.GetPrim());
+            }
+        }
+        return result;
+    };
+    auto expectReader = [&](const UsdShadeShader& surface,
+                            const char* inputName,
+                            const char* readerId,
+                            const std::string& primvar,
+                            const VtValue& fallback) {
+        SCOPED_TRACE(inputName);
+        const UsdShadeShader reader = source(surface, inputName);
+        ASSERT_TRUE(reader);
+        TfToken id;
+        reader.GetShaderId(&id);
+        EXPECT_EQ(id, TfToken(readerId));
+        std::string varname;
+        EXPECT_TRUE(getShaderInput(reader.GetPrim(), "varname", &varname));
+        EXPECT_EQ(varname, primvar);
+        VtValue value;
+        for (const UsdAttribute& attr :
+             reader.GetInput(TfToken("fallback")).GetValueProducingAttributes()) {
+            attr.Get(&value);
+        }
+        EXPECT_EQ(value, fallback);
+    };
+    expectReader(
+      blend, "diffuseColor", "UsdPrimvarReader_float3", "displayColor", VtValue(GfVec3f(0.5f)));
+    expectReader(blend, "opacity", "UsdPrimvarReader_float", "displayOpacity", VtValue(0.75f));
+    expectReader(
+      opaque, "diffuseColor", "UsdPrimvarReader_float3", "displayColor", VtValue(GfVec3f(1.0f)));
+    EXPECT_FALSE(source(opaque, "opacity"));
+
+    // Reading a UsdPreviewSurface network back sees through the readers to the material values
+    UsdStageRefPtr previewStage = openAssetStage(path, "writeOpenPBR=false");
+    ASSERT_TRUE(previewStage);
+    UsdData imported;
+    ASSERT_TRUE(readLayer(ReadLayerOptions{}, *previewStage->GetRootLayer(), imported, "import"));
+    bool found = false;
+    for (const OpenPbrMaterial& material : imported.openPbrMaterials) {
+        if (material.name == "Blend") {
+            found = true;
+            GfVec3f baseColor;
+            float opacity = 0.0f;
+            ASSERT_TRUE(getInputValue(material.base_color, &baseColor));
+            ASSERT_TRUE(getInputValue(material.geometry_opacity, &opacity));
+            EXPECT_EQ(baseColor, GfVec3f(0.5f));
+            EXPECT_EQ(opacity, 0.75f);
+        }
+    }
+    EXPECT_TRUE(found);
+}
+
 // Primitives without a material use the glTF default material, which is the same as an empty
 // material. It doesn't take the name of a glTF material, and it uses COLOR_0 when present.
 TEST(GlTFSanityTests, ImportDefaultMaterial)

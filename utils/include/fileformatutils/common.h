@@ -90,7 +90,9 @@ governing permissions and limitations under the License.
     (outz) \
     (outw) \
     (UsdUVTexture) \
+    (UsdPrimvarReader_float) \
     (UsdPrimvarReader_float2) \
+    (UsdPrimvarReader_float3) \
     (UsdTransform2d) \
     (texCoordReader) \
     (stPrimvarName) \

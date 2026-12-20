@@ -260,6 +260,32 @@ _createEmissiveColorInput(const OpenPbrMaterial& material)
     return emissiveColor;
 }
 
+// UsdPreviewSurface cannot multiply, so the constant connected to a surface input becomes the
+// fallback of a reader of the vertex color primvar, which replaces it on meshes that have it
+void
+_readPrimvarWithFallback(SdfAbstractData* sdfData,
+                         const SdfPath& parentPath,
+                         const TfToken& name,
+                         const std::string& primvarName,
+                         InputConnections& inputConnections)
+{
+    auto it = std::find_if(inputConnections.begin(), inputConnections.end(), [&](const auto& p) {
+        return p.first == name.GetString();
+    });
+    if (it == inputConnections.end()) {
+        return;
+    }
+    const bool isFloat = name == UsdPreviewSurfaceTokens->opacity;
+    it->second = createShader(sdfData,
+                              parentPath,
+                              TfToken(primvarName + "_reader"),
+                              isFloat ? AdobeTokens->UsdPrimvarReader_float
+                                      : AdobeTokens->UsdPrimvarReader_float3,
+                              "result",
+                              { { "varname", primvarName } },
+                              { { "fallback", it->second } });
+}
+
 void
 writeUsdPreviewSurface(WriteSdfContext& ctx,
                        const SdfPath& materialPath,
@@ -318,6 +344,20 @@ writeUsdPreviewSurface(WriteSdfContext& ctx,
     // If we don't have opacity, but we do have transmission, we wire it into opacity
     if (material.geometry_opacity.isEmpty() && !material.transmission_weight.isEmpty()) {
         writeInput(UsdPreviewSurfaceTokens->opacity, invertInput(material.transmission_weight));
+    }
+    if (material.multiplyDisplayColor && !material.isUnlit && material.base_color.image < 0) {
+        _readPrimvarWithFallback(ctx.sdfData,
+                                 parentPath,
+                                 UsdPreviewSurfaceTokens->diffuseColor,
+                                 "displayColor",
+                                 inputConnections);
+    }
+    if (material.multiplyDisplayOpacity && material.geometry_opacity.image < 0) {
+        _readPrimvarWithFallback(ctx.sdfData,
+                                 parentPath,
+                                 UsdPreviewSurfaceTokens->opacity,
+                                 "displayOpacity",
+                                 inputConnections);
     }
 
     // Create UsdPreviewSurface shader

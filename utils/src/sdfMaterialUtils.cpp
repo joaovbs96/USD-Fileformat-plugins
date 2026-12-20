@@ -284,11 +284,23 @@ ShaderRegistry::ShaderRegistry()
     }, {
         { TfToken("outputs:result"), SdfValueTypeNames->Float2 }
     }}},
+    { AdobeTokens->UsdPrimvarReader_float, {{
+        { TfToken("inputs:varname"), SdfValueTypeNames->String },
+        { TfToken("inputs:fallback"), SdfValueTypeNames->Float }
+    }, {
+        { TfToken("outputs:result"), SdfValueTypeNames->Float }
+    }}},
     { AdobeTokens->UsdPrimvarReader_float2, {{
         { TfToken("inputs:varname"), SdfValueTypeNames->String },
         { TfToken("inputs:fallback"), SdfValueTypeNames->Float2 }
     }, {
         { TfToken("outputs:result"), SdfValueTypeNames->Float2 }
+    }}},
+    { AdobeTokens->UsdPrimvarReader_float3, {{
+        { TfToken("inputs:varname"), SdfValueTypeNames->String },
+        { TfToken("inputs:fallback"), SdfValueTypeNames->Float3 }
+    }, {
+        { TfToken("outputs:result"), SdfValueTypeNames->Float3 }
     }}},
     { AdobeTokens->UsdPreviewSurface, {{
         { TfToken("inputs:diffuseColor"), SdfValueTypeNames->Color3f },

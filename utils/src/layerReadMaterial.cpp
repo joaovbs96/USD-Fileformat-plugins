@@ -161,8 +161,25 @@ handleUsdUVTexture(InputContext& ctx, const UsdShadeOutput& shaderOutput)
     return followConnectedInput(ctx, shader, AdobeTokens->st);
 }
 
+// The writer reads the vertex color primvars with the material value as the fallback. This follows
+// that fallback, which can also be a constant or connected to a material input.
+bool
+handleVertexColorReader(InputContext& ctx, const UsdShadeOutput& shaderOutput)
+{
+    UsdShadeShader shader(shaderOutput.GetPrim());
+    InputContext inputContext = { ctx.readLayerContext,
+                                  AdobeTokens->fallback,
+                                  ctx.handlerMappings,
+                                  ctx.input,
+                                  ctx.handlerIndex };
+    return readSurfaceInput(inputContext, shader);
+}
+
 // These handlers are used both for UsdPreviewSurface networks and also ASM networks
 const ShaderHandlerMappings usdPreviewSurfaceHandlers = {
+    { { AdobeTokens->UsdPrimvarReader_float3, AdobeTokens->UsdPrimvarReader_float },
+      handleVertexColorReader,
+      kOptional },
     { { AdobeTokens->UsdUVTexture }, handleUsdUVTexture },
     { { AdobeTokens->UsdTransform2d }, handleUsdTransform2d, kOptional },
     { { AdobeTokens->UsdPrimvarReader_float2 }, handleUsdPrimvarReader }
