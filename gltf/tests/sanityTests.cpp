@@ -4156,6 +4156,37 @@ TEST(GlTFSanityTests, ImportWritesGltfPbrVertexColor)
     EXPECT_TRUE(connectedPrimPath(plain, "alpha").IsEmpty());
 }
 
+// An unlit material emits its base color over a black, non-reflective gltf_pbr surface.
+TEST(GlTFSanityTests, ImportWritesGltfPbrUnlit)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeSpecGlossImages(tmp.path, 4, 4);
+    const std::string material = R"({ "name": "Unlit", "extensions": { "KHR_materials_unlit": {} },
+        "pbrMetallicRoughness": { "baseColorFactor": [ 0.2, 0.4, 0.6, 1 ],
+                                  "roughnessFactor": 0.5 } })";
+    const std::string path = writeSpecGlossMaterialsGltf(tmp.path, { material }).string();
+    UsdStageRefPtr stage = openAssetStage(path, "writeGltfPbr=true");
+    ASSERT_TRUE(stage);
+    const UsdPrim surface = stage->GetPrimAtPath(
+      stage->GetDefaultPrim().GetPath().AppendPath(SdfPath("Materials/Unlit/GltfPbr/GltfPbr")));
+    ASSERT_TRUE(surface);
+    const UsdShadeShader shader(surface);
+    GfVec3f emissive(0.0f);
+    GfVec3f baseColor(1.0f);
+    float metallic = 1.0f;
+    float specular = 1.0f;
+    EXPECT_TRUE(shader.GetInput(TfToken("emissive")).Get(&emissive));
+    EXPECT_TRUE(shader.GetInput(TfToken("base_color")).Get(&baseColor));
+    EXPECT_TRUE(shader.GetInput(TfToken("metallic")).Get(&metallic));
+    EXPECT_TRUE(shader.GetInput(TfToken("specular")).Get(&specular));
+    EXPECT_TRUE(GfIsClose(emissive, GfVec3f(0.2f, 0.4f, 0.6f), 1e-6));
+    EXPECT_EQ(baseColor, GfVec3f(0.0f));
+    EXPECT_EQ(metallic, 0.0f);
+    EXPECT_EQ(specular, 0.0f);
+    EXPECT_FALSE(shader.GetInput(TfToken("roughness")));
+}
+
 // Finite KHR values whose converted translation overflows a float are ignored rather than
 // authored as infinite.
 TEST(GlTFSanityTests, TextureTransformImportRejectsOverflow)

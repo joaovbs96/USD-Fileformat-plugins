@@ -37,12 +37,13 @@ namespace {
 const TfToken gltfPbrToken("GltfPbr");
 
 // The material extensions that map to gltf_pbr inputs. Others are reported and ignored.
-const std::array<const char*, 10> mappedExtensions = {
+const std::array<const char*, 11> mappedExtensions = {
     "KHR_materials_anisotropy",   "KHR_materials_clearcoat",
     "KHR_materials_dispersion",   "KHR_materials_emissive_strength",
     "KHR_materials_ior",          "KHR_materials_iridescence",
     "KHR_materials_sheen",        "KHR_materials_specular",
-    "KHR_materials_transmission", "KHR_materials_volume",
+    "KHR_materials_transmission", "KHR_materials_unlit",
+    "KHR_materials_volume",
 };
 
 // A texture of a glTF material, from a core texture info or from the texture object of an
@@ -486,10 +487,14 @@ writeGltfPbrNetwork(GltfPbrNetwork& n,
     if (multiplyColor) {
         rgb = n.multiplyByPrimvar("base_color", "displayColor", false, rgb, VtValue(baseColorRgb));
     }
+    // An unlit material is approximated by its base color emitted over a black, non-reflective
+    // surface
+    const bool unlit = findExtension(material, "KHR_materials_unlit") != nullptr;
+    const std::string colorInput = unlit ? "emissive" : "base_color";
     if (!rgb.IsEmpty()) {
-        n.connectSurface("base_color", SdfValueTypeNames->Color3f, rgb);
+        n.connectSurface(colorInput, SdfValueTypeNames->Color3f, rgb);
     } else {
-        n.setSurfaceValue("base_color", VtValue(baseColorRgb), SdfValueTypeNames->Color3f);
+        n.setSurfaceValue(colorInput, VtValue(baseColorRgb), SdfValueTypeNames->Color3f);
     }
     if (alphaMode != 0) {
         n.setSurfaceValue("alpha_mode", VtValue(alphaMode), SdfValueTypeNames->Int);
@@ -511,6 +516,21 @@ writeGltfPbrNetwork(GltfPbrNetwork& n,
         } else {
             n.setSurfaceValue("alpha", VtValue(baseColorFactor[3]), SdfValueTypeNames->Float);
         }
+    }
+
+    if (const tinygltf::Value* ext = findExtension(material, "KHR_materials_emissive_strength")) {
+        n.setSurfaceValue("emissive_strength",
+                          VtValue(static_cast<float>(readNumber(*ext, "emissiveStrength", 1.0))),
+                          SdfValueTypeNames->Float);
+    }
+    if (unlit) {
+        TF_WARN("Material '%s': KHR_materials_unlit is approximated as emission over a black, "
+                "non-reflective surface",
+                material.name.c_str());
+        n.setSurfaceValue("base_color", VtValue(GfVec3f(0.0f)), SdfValueTypeNames->Color3f);
+        n.setSurfaceValue("metallic", VtValue(0.0f), SdfValueTypeNames->Float);
+        n.setSurfaceValue("specular", VtValue(0.0f), SdfValueTypeNames->Float);
+        return;
     }
 
     // Metallic (B) and roughness (G)
@@ -555,11 +575,6 @@ writeGltfPbrNetwork(GltfPbrNetwork& n,
     const TextureRef emissive = textureRef(material.emissiveTexture);
     if (emissive.index >= 0 || emissiveFactor != GfVec3f(0.0f)) {
         n.colorInput("emissive", emissiveFactor, emissive);
-    }
-    if (const tinygltf::Value* ext = findExtension(material, "KHR_materials_emissive_strength")) {
-        n.setSurfaceValue("emissive_strength",
-                          VtValue(static_cast<float>(readNumber(*ext, "emissiveStrength", 1.0))),
-                          SdfValueTypeNames->Float);
     }
 
     if (const tinygltf::Value* ext = findExtension(material, "KHR_materials_ior")) {
