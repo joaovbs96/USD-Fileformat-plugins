@@ -1306,6 +1306,13 @@ readLight(ReadLayerContext& ctx, const UsdPrim& prim, int parent)
                     light.name.c_str());
         }
 
+        // A cone shapes a spot light
+        if (prim.HasAPI<UsdLuxShapingAPI>()) {
+            const UsdLuxShapingAPI usdShapingAPI(prim);
+            usdShapingAPI.GetShapingConeAngleAttr().Get(&light.coneAngle);
+            usdShapingAPI.GetShapingConeSoftnessAttr().Get(&light.coneFalloff);
+        }
+
         TF_DEBUG_MSG(FILE_FORMAT_UTIL,
                      "%s: layer::read sphere light { %s }\n",
                      ctx.debugTag.c_str(),

@@ -341,6 +341,16 @@ _writeLight(SdfAbstractData* sdfData, const SdfPath& parentPath, const Light& li
             createAttr(UsdLuxTokens->inputsIntensity, SdfValueTypeNames->Float, light.intensity);
             createAttr(UsdLuxTokens->inputsColor, SdfValueTypeNames->Color3f, light.color);
             createAttr(UsdLuxTokens->inputsRadius, SdfValueTypeNames->Float, light.radius);
+
+            // A cone angle makes it a spot light
+            if (light.coneAngle > 0.0f) {
+                prependApiSchema(sdfData, lightPath, UsdLuxTokens->ShapingAPI);
+                createAttr(
+                  UsdLuxTokens->inputsShapingConeAngle, SdfValueTypeNames->Float, light.coneAngle);
+                createAttr(UsdLuxTokens->inputsShapingConeSoftness,
+                           SdfValueTypeNames->Float,
+                           light.coneFalloff);
+            }
         } break;
         case LightType::Environment: {
             lightPath =

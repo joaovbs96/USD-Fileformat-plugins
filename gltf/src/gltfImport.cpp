@@ -4196,7 +4196,9 @@ importLights(ImportGltfContext& ctx)
             // The light authors no angle, so it has the default one
             intensity /= distantLightSizeFactor(DEFAULT_DISTANT_LIGHT_ANGLE);
 
-        } else if (gltfLight.type == "point") {
+        } else if (gltfLight.type == "point" || gltfLight.type == "spot") {
+            // A spot light emits like a point light inside its cone, so it is a sphere light
+            // shaped by a cone
             light.type = LightType::Sphere;
 
             // Divide by the surface area of a sphere, 4 pi r^2
@@ -4206,30 +4208,13 @@ importLights(ImportGltfContext& ctx)
             // glTF lights have no radius, so we use a default value
             light.radius = DEFAULT_POINT_LIGHT_RADIUS;
 
-        } else if (gltfLight.type == "spot") {
-            light.type = LightType::Disk;
-
-            // Divide by the area of a disk, pi r^2
-            intensity /= (M_PI * DEFAULT_SPOT_LIGHT_RADIUS * DEFAULT_SPOT_LIGHT_RADIUS);
-            intensity /= GLTF_SPOT_LIGHT_INTENSITY_MULT;
-
-            // glTF lights have no radius, so we use a default value
-            light.radius = DEFAULT_SPOT_LIGHT_RADIUS;
-
-            // glTF inner cone angle is from the center to where falloff begins, and outer cone
-            // angle is from the center to where falloff ends. Meanwhile, in USD, angle is from
-            // the center to the edge of the cone, and softness is a number from 0 to 1 indicating
-            // how close to the center the falloff begins.
-
-            // glTF outer cone angle is equivalent to USD cone angle
-            ctx.usd->lights[i].coneAngle = GfRadiansToDegrees(gltfLight.spot.outerConeAngle);
-
-            if (gltfLight.spot.outerConeAngle > 0) {
-                // Get the fraction of the cone containing the falloff
-                ctx.usd->lights[i].coneFalloff =
-                  1 - (gltfLight.spot.innerConeAngle / gltfLight.spot.outerConeAngle);
-            } else {
-                ctx.usd->lights[i].coneFalloff = 0;
+            if (gltfLight.type == "spot") {
+                // The outer angle ends the falloff and the inner one starts it; the USD softness is
+                // the fraction of the cone the falloff covers
+                const double outer = std::clamp(gltfLight.spot.outerConeAngle, 1e-4, M_PI / 2.0);
+                const double inner = std::clamp(gltfLight.spot.innerConeAngle, 0.0, outer);
+                light.coneAngle = GfRadiansToDegrees(outer);
+                light.coneFalloff = 1.0 - inner / outer;
             }
         }
 

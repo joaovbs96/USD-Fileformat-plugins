@@ -1142,7 +1142,6 @@ TEST(GlTFSanityTests, LightIntensityUnits)
     constexpr double pi = 3.14159265358979323846;
     const double sunSolidAngle = pi * std::pow(std::sin(GfDegreesToRadians(0.53 / 2.0)), 2.0);
     std::map<std::string, double> expected = { { "SphereLight", 100.0 / (pi * 0.01 * 0.01) },
-                                               { "DiskLight", 100.0 / (pi * 0.1 * 0.1) },
                                                { "DistantLight", 4.0 / sunSolidAngle } };
     int lightCount = 0;
     for (const UsdPrim& prim : stage->Traverse()) {
@@ -1170,6 +1169,54 @@ TEST(GlTFSanityTests, LightIntensityUnits)
             EXPECT_NEAR(intensity, 100.0, 1e-2) << light["type"];
         }
     }
+}
+
+// A spot light emits like a point light inside its cone: a sphere light shaped by a cone, which
+// exports back as a spot light
+TEST(GlTFSanityTests, SpotLightIsShapedSphereLight)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const std::filesystem::path gltfPath = tmp.path / "spot.gltf";
+    writeFile(gltfPath, R"({
+  "asset": { "version": "2.0" },
+  "extensionsUsed": [ "KHR_lights_punctual" ],
+  "extensions": { "KHR_lights_punctual": { "lights": [
+    { "type": "spot", "intensity": 100, "spot": { "innerConeAngle": 0.2, "outerConeAngle": 0.5 } }
+  ] } },
+  "scene": 0,
+  "scenes": [ { "nodes": [ 0 ] } ],
+  "nodes": [ { "extensions": { "KHR_lights_punctual": { "light": 0 } } } ]
+})");
+    UsdStageRefPtr stage = openAssetStage(gltfPath.string());
+    ASSERT_TRUE(stage);
+
+    int lightCount = 0;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        if (prim.GetTypeName() != "SphereLight") {
+            continue;
+        }
+        ++lightCount;
+        const TfTokenVector schemas = prim.GetAppliedSchemas();
+        EXPECT_NE(std::find(schemas.begin(), schemas.end(), TfToken("ShapingAPI")), schemas.end());
+        float angle = 0.0f;
+        float softness = 0.0f;
+        ASSERT_TRUE(prim.GetAttribute(TfToken("inputs:shaping:cone:angle")).Get(&angle));
+        ASSERT_TRUE(prim.GetAttribute(TfToken("inputs:shaping:cone:softness")).Get(&softness));
+        EXPECT_NEAR(angle, GfRadiansToDegrees(0.5), 1e-4);
+        EXPECT_NEAR(softness, 0.6, 1e-5);
+    }
+    EXPECT_EQ(lightCount, 1);
+
+    const std::string outPath = (tmp.path / "spot_out.gltf").string();
+    ASSERT_TRUE(stage->Export(outPath));
+    nlohmann::json exported = parseExportedGltf(outPath);
+    nlohmann::json& lights = exported["extensions"]["KHR_lights_punctual"]["lights"];
+    ASSERT_EQ(lights.size(), 1u);
+    EXPECT_EQ(lights[0]["type"], "spot");
+    EXPECT_NEAR(lights[0]["intensity"].get<double>(), 100.0, 1e-2);
+    EXPECT_NEAR(lights[0]["spot"]["outerConeAngle"].get<double>(), 0.5, 1e-5);
+    EXPECT_NEAR(lights[0]["spot"]["innerConeAngle"].get<double>(), 0.2, 1e-5);
 }
 
 // KHR_materials_iridescence export round-trip.

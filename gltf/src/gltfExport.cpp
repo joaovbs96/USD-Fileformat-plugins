@@ -189,6 +189,23 @@ exportLightExtension(ExportGltfContext& ctx, int lightIndex, ExtMap& extensions)
     return true;
 }
 
+// The USD cone angle is the glTF outer cone angle, and the softness is the fraction of the cone
+// that the falloff covers, which starts at the inner cone angle
+void
+exportSpotCone(const Light& light, tinygltf::Light& gltfLight)
+{
+    gltfLight.spot.outerConeAngle = GfDegreesToRadians(light.coneAngle);
+    gltfLight.spot.innerConeAngle = (1 - light.coneFalloff) * gltfLight.spot.outerConeAngle;
+
+    // inner cone angle must always be less than outer cone angle, according to the
+    // glTF spec. If it isn't, set it to be just less than the outer cone angle
+    const float epsilon = 1e-6;
+    if (gltfLight.spot.innerConeAngle >= gltfLight.spot.outerConeAngle &&
+        gltfLight.spot.outerConeAngle >= epsilon) {
+        gltfLight.spot.innerConeAngle = gltfLight.spot.outerConeAngle - epsilon;
+    }
+}
+
 bool
 exportLights(ExportGltfContext& ctx)
 {
@@ -231,25 +248,7 @@ exportLights(ExportGltfContext& ctx)
             case LightType::Disk: {
                 gltfLight.type = "spot";
 
-                // glTF inner cone angle is from the center to where falloff begins, and outer cone
-                // angle is from the center to where falloff ends. Meanwhile, in USD, angle is from
-                // the center to the edge of the cone, and softness is a number from 0 to 1
-                // indicating how close to the center the falloff begins.
-
-                // glTF outer cone angle is equivalent to USD cone angle
-                gltfLight.spot.outerConeAngle = GfDegreesToRadians(light.coneAngle);
-
-                // Use the fraction of the cone containing the falloff to calculate the inner cone
-                gltfLight.spot.innerConeAngle =
-                  (1 - light.coneFalloff) * gltfLight.spot.outerConeAngle;
-
-                // inner cone angle must always be less than outer cone angle, according to the
-                // glTF spec. If it isn't, set it to be just less than the outer cone angle
-                const float epsilon = 1e-6;
-                if (gltfLight.spot.innerConeAngle >= gltfLight.spot.outerConeAngle &&
-                    gltfLight.spot.outerConeAngle >= epsilon) {
-                    gltfLight.spot.innerConeAngle = gltfLight.spot.outerConeAngle - epsilon;
-                }
+                exportSpotCone(light, gltfLight);
 
                 if (radius > 0) { // Disk light, area = pi r^2
                     intensity *= (M_PI * radius * radius);
@@ -267,8 +266,14 @@ exportLights(ExportGltfContext& ctx)
                 break;
             default:
                 // All other light types are encoded as point lights, since gltf supports fewer
-                // light types
-                gltfLight.type = "point";
+                // light types. A sphere light shaped by a cone up to 90 degrees is a spot light.
+                if (light.type == LightType::Sphere && light.coneAngle > 0.0f &&
+                    light.coneAngle <= 90.0f) {
+                    gltfLight.type = "spot";
+                    exportSpotCone(light, gltfLight);
+                } else {
+                    gltfLight.type = "point";
+                }
 
                 if (radius > 0) { // Sphere light, area = 4 pi r^2
                     intensity *= (4.0 * M_PI * radius * radius);
