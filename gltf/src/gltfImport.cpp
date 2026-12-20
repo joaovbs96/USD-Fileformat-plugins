@@ -2966,6 +2966,49 @@ removeIncompleteTriangles(PXR_NS::VtArray<int>& indices,
     }
 }
 
+// Whether the byteCount bytes at byteOffset of a buffer view lie inside the view and its buffer
+static bool
+bufferViewHolds(const tinygltf::Model& model, int viewIndex, size_t byteOffset, size_t byteCount)
+{
+    if (viewIndex < 0 || static_cast<size_t>(viewIndex) >= model.bufferViews.size()) {
+        return false;
+    }
+    const tinygltf::BufferView& view = model.bufferViews[viewIndex];
+    if (view.buffer < 0 || static_cast<size_t>(view.buffer) >= model.buffers.size()) {
+        return false;
+    }
+    const size_t bufferSize = model.buffers[view.buffer].data.size();
+    return view.byteOffset <= bufferSize && view.byteLength <= bufferSize - view.byteOffset &&
+           byteOffset <= view.byteLength && byteCount <= view.byteLength - byteOffset;
+}
+
+// Whether the sparse indices and values of an accessor, if it has any, fit their buffer views
+static bool
+sparseDataFits(const tinygltf::Model& model, const tinygltf::Accessor& accessor)
+{
+    const auto& sparse = accessor.sparse;
+    if (!sparse.isSparse) {
+        return true;
+    }
+    const int indexType = sparse.indices.componentType;
+    if (sparse.count < 0 || static_cast<size_t>(sparse.count) > accessor.count ||
+        (indexType != TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE &&
+         indexType != TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT &&
+         indexType != TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT)) {
+        return false;
+    }
+    const size_t count = static_cast<size_t>(sparse.count);
+    const size_t indexSize = tinygltf::GetComponentSizeInBytes(indexType);
+    const size_t elementSize = tinygltf::GetComponentSizeInBytes(accessor.componentType) *
+                               tinygltf::GetNumComponentsInType(accessor.type);
+    // sparse.count is an int, so the byte counts cannot overflow
+    return elementSize > 0 &&
+           bufferViewHolds(
+             model, sparse.indices.bufferView, sparse.indices.byteOffset, count * indexSize) &&
+           bufferViewHolds(
+             model, sparse.values.bufferView, sparse.values.byteOffset, count * elementSize);
+}
+
 // Validate that a vertex-attribute accessor has the glTF type expected by its destination layout
 // before its data is sized and read. The POSITION/NORMAL/TANGENT/TEXCOORD destination buffers are
 // sized from the GLTF semantic (VEC3/VEC3/VEC4/VEC2), but readAccessorDataToFloat copies bytes
@@ -2998,6 +3041,14 @@ validateAttributeAccessorType(const tinygltf::Model& model,
           accessor.type,
           expectedType,
           meshName.c_str());
+        return false;
+    }
+    if (!sparseDataFits(model, accessor)) {
+        TF_WARN("%s accessor %d has sparse data outside its buffer views for mesh '%s'. Skipping "
+                "attribute.",
+                semantic,
+                accessorIndex,
+                meshName.c_str());
         return false;
     }
     return true;
@@ -3120,9 +3171,34 @@ importMeshes(ImportGltfContext& ctx)
                 !validateAttributeAccessorType(
                   *ctx.gltf, positionsIndex, TINYGLTF_TYPE_VEC3, "POSITION", gmesh.name)) {
                 skipLoadingData = true;
+            } else if (positionsIndex >= 0 &&
+                       !accessorDataFitsBufferView(*ctx.gltf, positionsIndex)) {
+                TF_WARN("Mesh '%s' primitive %zu: POSITION accessor %d does not fit its buffer "
+                        "view. Skipping the primitive.",
+                        gmesh.name.c_str(),
+                        j,
+                        positionsIndex);
+                skipLoadingData = true;
             }
 
-            if (indicesIndex >= 0) {
+            // Like the positions, indices that cannot be read skip the primitive
+            if (indicesIndex >= 0 && !skipLoadingData) {
+                const bool known = static_cast<size_t>(indicesIndex) < ctx.gltf->accessors.size();
+                const int type = known ? ctx.gltf->accessors[indicesIndex].componentType : 0;
+                if (!known || !accessorDataFitsBufferView(*ctx.gltf, indicesIndex) ||
+                    (type != TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE &&
+                     type != TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT &&
+                     type != TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT)) {
+                    TF_WARN("Mesh '%s' primitive %zu: index accessor %d cannot be read. Skipping "
+                            "the primitive.",
+                            gmesh.name.c_str(),
+                            j,
+                            indicesIndex);
+                    skipLoadingData = true;
+                }
+            }
+
+            if (indicesIndex >= 0 && !skipLoadingData) {
                 PXR_NS::VtArray<int> tempIndices;
                 getIndices(*ctx.gltf, indicesIndex, vertexCount, tempIndices);
 

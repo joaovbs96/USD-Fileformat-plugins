@@ -3974,6 +3974,59 @@ TEST(GlTFSecurityTests, MeshWithNonFittingAccessorsImportsEmpty)
       << "non-fitting POSITION accessor was honored instead of bounded to 0";
 }
 
+// A primitive whose index accessor does not fit its buffer view or is not of an unsigned integer
+// type, or whose positions have sparse data outside the buffer views, is skipped.
+TEST(GlTFSecurityTests, PrimitivesWithUnreadableAccessorsAreSkipped)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const float positions[] = { 0, 0, 0, 1, 0, 0, 0, 1, 0 };
+    const uint16_t indices[] = { 0, 1, 2, 0 };
+    std::string data(reinterpret_cast<const char*>(positions), sizeof(positions));
+    data.append(reinterpret_cast<const char*>(indices), sizeof(indices));
+    writeFile(tmp.path / "unreadable.bin", data);
+    writeFile(tmp.path / "unreadable.gltf", R"({
+        "asset": { "version": "2.0" },
+        "buffers": [ { "uri": "unreadable.bin", "byteLength": 44 } ],
+        "bufferViews": [ { "buffer": 0, "byteLength": 36 },
+                         { "buffer": 0, "byteOffset": 36, "byteLength": 8 } ],
+        "accessors": [
+            { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+              "min": [ 0, 0, 0 ], "max": [ 1, 1, 0 ] },
+            { "bufferView": 1, "componentType": 5123, "count": 3, "type": "SCALAR" },
+            { "bufferView": 1, "componentType": 5123, "count": 100, "type": "SCALAR" },
+            { "bufferView": 0, "componentType": 5126, "count": 3, "type": "SCALAR" },
+            { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+              "min": [ 0, 0, 0 ], "max": [ 1, 1, 0 ],
+              "sparse": { "count": 1, "indices": { "bufferView": 5, "componentType": 5123 },
+                          "values": { "bufferView": 6 } } }
+        ],
+        "meshes": [ { "primitives": [
+            { "attributes": { "POSITION": 0 }, "indices": 1 },
+            { "attributes": { "POSITION": 0 }, "indices": 2 },
+            { "attributes": { "POSITION": 0 }, "indices": 3 },
+            { "attributes": { "POSITION": 4 }, "indices": 1 } ] } ],
+        "nodes": [ { "mesh": 0 } ],
+        "scenes": [ { "nodes": [ 0 ] } ],
+        "scene": 0
+    })");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "unreadable.gltf").string());
+    ASSERT_TRUE(stage);
+
+    int meshes = 0;
+    int meshesWithPoints = 0;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        if (prim.IsA<UsdGeomMesh>()) {
+            ++meshes;
+            VtVec3fArray points;
+            UsdGeomMesh(prim).GetPointsAttr().Get(&points);
+            meshesWithPoints += points.empty() ? 0 : 1;
+        }
+    }
+    EXPECT_EQ(meshes, 4);
+    EXPECT_EQ(meshesWithPoints, 1);
+}
+
 // offsetX spaces the triangles apart so all three stay visible instead of depth-culling
 // each other when stacked at the same position.
 static void
