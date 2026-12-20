@@ -247,10 +247,14 @@ readNormalTextureInfo(const tinygltf::Value& val, tinygltf::NormalTextureInfo& n
     return true;
 }
 
+// Scales the texture of an input by its factor. An input whose texture could not be imported
+// takes the factor as its value instead.
 void
 importScale1(Input& input, double factor)
 {
-    if (factor != 1) {
+    if (input.image < 0) {
+        input.value = static_cast<float>(factor);
+    } else if (factor != 1) {
         input.scale = GfVec4f(factor, factor, factor, factor);
     }
 }
@@ -258,7 +262,9 @@ importScale1(Input& input, double factor)
 void
 importScale3(Input& input, const double* factor, double mult = 1.0)
 {
-    if (factor[0] != 1 || factor[1] != 1 || factor[2] != 1 || mult != 1.0) {
+    if (input.image < 0) {
+        input.value = GfVec3f(mult * factor[0], mult * factor[1], mult * factor[2]);
+    } else if (factor[0] != 1 || factor[1] != 1 || factor[2] != 1 || mult != 1.0) {
         input.scale = GfVec4f(mult * factor[0], mult * factor[1], mult * factor[2], mult);
     }
 }
@@ -565,6 +571,15 @@ importImage(ImportGltfContext& ctx,
         return -1;
     }
     const tinygltf::Image& image = ctx.gltf->images[imageIndex];
+    // An image that could not be loaded, like a missing file, is ignored, so its input keeps only
+    // its factor
+    if (image.image.empty()) {
+        TF_WARN("Image %d of material '%s' could not be loaded and is ignored for %s",
+                imageIndex,
+                materialName.c_str(),
+                imageName.c_str());
+        return -1;
+    }
 
     const std::string uriStem = TfStringGetBeforeSuffix(TfGetBaseName(image.uri));
     const std::string uriExtension = TfGetExtension(image.uri);
@@ -639,6 +654,9 @@ importTexture(const tinygltf::Model* gltf,
     if (textureIndex < 0 || static_cast<size_t>(textureIndex) >= gltf->textures.size()) {
         // Invalid texture index - skip texture import silently
         // (importImage already logged a warning)
+        return false;
+    }
+    if (imageIndex < 0) {
         return false;
     }
     const tinygltf::Texture& texture = gltf->textures[textureIndex];
