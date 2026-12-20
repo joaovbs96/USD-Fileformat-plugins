@@ -359,6 +359,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                     importIllumGlass(m, opacity, transmission, transmissionColor);
                 }
 
+                // The slope of a bump map is its height difference per texel times -bm
                 inputTranslator.translateNormals(
                   bump, normal, um.geometry_normal, m.bump.bumpMultiplier);
                 inputTranslator.translateDirect(opacity, um.geometry_opacity);
@@ -452,6 +453,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                     importIllumGlass(m, opacity, transmission, transmissionColor);
                 }
 
+                // The slope of a bump map is its height difference per texel times -bm
                 inputTranslator.translateNormals(bump, normal, um.normal, m.bump.bumpMultiplier);
                 inputTranslator.translateDirect(opacity, um.opacity);
                 inputTranslator.translateDirect(ior, um.ior);

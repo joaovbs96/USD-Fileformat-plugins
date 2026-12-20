@@ -1864,15 +1864,15 @@ bool
 InputTranslator::translateNormals(const Input& bumpIn,
                                   const Input& normalsIn,
                                   Input& normalsOut,
-                                  float bumpMultiplier)
+                                  float bumpScale)
 {
     if (normalsIn.image >= 0) {
         translateDirect(normalsIn, normalsOut);
     } else if (bumpIn.image >= 0) {
         int normalTexture = -1;
         std::string key = "bump2Normal-" + std::to_string(bumpIn.image);
-        if (bumpMultiplier != 1.0f) {
-            key += TfStringPrintf("-bm%.9g", bumpMultiplier);
+        if (bumpScale != 3.0f) {
+            key += TfStringPrintf("-s%.9g", bumpScale);
         }
         key += ".png";
         if (const auto& it = mCache.find(key); it != mCache.end()) {
@@ -1883,7 +1883,7 @@ InputTranslator::translateNormals(const Input& bumpIn,
                 const ImageAsset& bumpAsset = mImagesSrc[bumpIn.image];
                 Image bump;
                 GUARD(bump.read(bumpAsset, 1), "Invalid bump image");
-                bumpToNormal(bump, normal, 3 * bumpMultiplier);
+                bumpToNormal(bump, normal, bumpScale);
             }
             normalTexture = mImagesDst.size();
             mImagesDst.push_back(ImageAsset());

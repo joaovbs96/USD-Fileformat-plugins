@@ -162,11 +162,12 @@ public:
                                   Input& roughnessOut);
 
     /// Generates a normal output value that is the same as the normal input value if present,
-    /// or base on a bump input value otherwise. `bumpMultiplier` scales the bump strength.
+    /// or base on a bump input value otherwise. `bumpScale` scales the height difference between
+    /// neighboring texels into the slope of the normal.
     bool translateNormals(const Input& bumpIn,
                           const Input& normalsIn,
                           Input& normalsOut,
-                          float bumpMultiplier = 1.0f);
+                          float bumpScale = 3.0f);
 
     /// Generates a transparency output value based on an opacity input value.
     bool translateTransparency2Opacity(const Input& transparency, Input& opacity);
