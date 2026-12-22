@@ -134,15 +134,20 @@ importMaterialProperty(const ObjMap& map,
     return false;
 }
 
-// Imports Kd and map_Kd. A black Kd without a map is a color of its own, so unlike other zeros it
-// is kept: the base color of the surface shaders does not default to black.
-void
-importDiffuse(const ObjMaterial& m, Input& diffuse)
+// Imports Kd, Ks, Ns or Pr and its map. A zero without a map is a value of its own here, so unlike
+// other zeros it is kept: neither the surface shaders nor the Phong conversion default to zero.
+template<typename T>
+bool
+importMaterialPropertyWithZero(const ObjMap& map,
+                               Input& input,
+                               const TfToken& channel,
+                               const T& value)
 {
-    importMaterialProperty(m.mapKd, diffuse, AdobeTokens->rgb, m.kd);
-    if (!m.mapKd.defined && m.kd == GfVec3f(0.0f)) {
-        diffuse.value = m.kd;
+    bool imported = importMaterialProperty(map, input, channel, value);
+    if (!map.defined && value == T(0.0f)) {
+        input.value = value;
     }
+    return imported;
 }
 
 // Derives a PBR roughness value from a Phong/Blinn specular color and shininess exponent, without
@@ -254,9 +259,9 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 Input ior;
                 Input transmission;
                 Input absorptionColor;
-                importDiffuse(m, diffuse);
-                bool hasRoughness =
-                  importMaterialProperty(m.mapRoughness, roughness, AdobeTokens->r, m.roughness);
+                importMaterialPropertyWithZero(m.mapKd, diffuse, AdobeTokens->rgb, m.kd);
+                bool hasRoughness = importMaterialPropertyWithZero(
+                  m.mapRoughness, roughness, AdobeTokens->r, m.roughness);
                 bool hasMetallic =
                   importMaterialProperty(m.mapMetallic, metallic, AdobeTokens->r, m.metallic);
                 if (hasRoughness || hasMetallic) {
@@ -264,8 +269,8 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                     inputTranslator.translateDirect(metallic, um.base_metalness);
                     inputTranslator.translateDirect(roughness, um.specular_roughness);
                 } else {
-                    importMaterialProperty(m.mapKs, specular, AdobeTokens->rgb, m.ks);
-                    importMaterialProperty(
+                    importMaterialPropertyWithZero(m.mapKs, specular, AdobeTokens->rgb, m.ks);
+                    importMaterialPropertyWithZero(
                       m.mapNs, glosiness, importChannel(m.mapNs.channel), m.ns);
                     if (options.importPhong) {
                         inputTranslator.translatePhong2PBR(diffuse,
@@ -331,9 +336,9 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 Input ior;
                 Input transmission;
                 Input absorptionColor;
-                importDiffuse(m, diffuse);
-                bool hasRoughness =
-                  importMaterialProperty(m.mapRoughness, roughness, AdobeTokens->r, m.roughness);
+                importMaterialPropertyWithZero(m.mapKd, diffuse, AdobeTokens->rgb, m.kd);
+                bool hasRoughness = importMaterialPropertyWithZero(
+                  m.mapRoughness, roughness, AdobeTokens->r, m.roughness);
                 bool hasMetallic =
                   importMaterialProperty(m.mapMetallic, metallic, AdobeTokens->r, m.metallic);
                 if (hasRoughness || hasMetallic) {
@@ -341,8 +346,8 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                     inputTranslator.translateDirect(metallic, um.metallic);
                     inputTranslator.translateDirect(roughness, um.roughness);
                 } else {
-                    importMaterialProperty(m.mapKs, specular, AdobeTokens->rgb, m.ks);
-                    importMaterialProperty(
+                    importMaterialPropertyWithZero(m.mapKs, specular, AdobeTokens->rgb, m.ks);
+                    importMaterialPropertyWithZero(
                       m.mapNs, glosiness, importChannel(m.mapNs.channel), m.ns);
                     if (options.importPhong) {
                         inputTranslator.translatePhong2PBR(
