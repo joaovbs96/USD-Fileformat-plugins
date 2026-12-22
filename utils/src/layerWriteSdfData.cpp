@@ -175,6 +175,17 @@ _writeCamera(SdfAbstractData* sdfData, const SdfPath& parentPath, const Camera& 
     // DoF attributes.
     createAttr(UsdGeomTokens->fStop, SdfValueTypeNames->Float, camera.fStop);
     createAttr(UsdGeomTokens->focusDistance, SdfValueTypeNames->Float, camera.focusDistance);
+
+    if (camera.scale != GfVec3f(1)) {
+        createAttr(_tokens->xformOpScale, SdfValueTypeNames->Float3, camera.scale);
+        SdfPath p = createAttributeSpec(sdfData,
+                                        primPath,
+                                        UsdGeomTokens->xformOpOrder,
+                                        SdfValueTypeNames->TokenArray,
+                                        SdfVariabilityUniform);
+        setAttributeDefaultValue(
+          sdfData, p, VtArray<TfToken>{ _tokens->xformOpScale }, SdfValueTypeNames->TokenArray);
+    }
 }
 
 void

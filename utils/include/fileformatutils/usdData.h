@@ -146,6 +146,8 @@ struct USDFFUTILS_API Camera
     float farZ;
     float fStop;
     float focusDistance;
+    // Scale of the camera prim itself, relative to its node.
+    PXR_NS::GfVec3f scale = PXR_NS::GfVec3f(1.0f, 1.0f, 1.0f);
     // Members below are used for importing/exporting cameras from fbx and gltf files.
     PXR_NS::GfCamera camera;
     float fov;
