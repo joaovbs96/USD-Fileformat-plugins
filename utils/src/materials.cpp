@@ -1811,6 +1811,16 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
         roughnessOut.wrapS = AdobeTokens->repeat;
         roughnessOut.wrapT = AdobeTokens->repeat;
         roughnessOut.colorspace = AdobeTokens->raw;
+
+        // The baked maps are placed like their sources, if those share a transform
+        bool sameTransform = true;
+        for (Input* out : { &diffuseOut, &metallicOut, &roughnessOut }) {
+            sameTransform =
+              _resolveOutputUVTransform({ &diffuseIn, &specularIn, &glosinessIn }, *out);
+        }
+        if (!sameTransform) {
+            TF_WARN("Cannot copy the UV transform of Phong maps as inputs differ.");
+        }
     } else if (!diffuseIn.value.IsEmpty() && specularIn.value.IsEmpty() &&
                glosinessIn.value.IsEmpty()) {
         diffuseOut.value = diffuseIn.value;
@@ -1901,6 +1911,7 @@ InputTranslator::translateNormals(const Input& bumpIn,
         normalsOut.channel = AdobeTokens->rgb;
         normalsOut.wrapS = AdobeTokens->repeat;
         normalsOut.wrapT = AdobeTokens->repeat;
+        _resolveOutputUVTransform({ &bumpIn }, normalsOut);
     }
     normalsOut.colorspace = AdobeTokens->raw;
     normalsOut.scale = kOpenGLNormalTexScale;

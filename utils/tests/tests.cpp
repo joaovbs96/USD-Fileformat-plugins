@@ -3189,6 +3189,31 @@ TEST(InputTranslatorTests, Phong2PBROnlyGlossTexture)
     EXPECT_FALSE(decodedRoughness.pixels.empty());
 }
 
+// The maps baked from Phong and bump maps are placed by the UV transform of their sources.
+TEST(InputTranslatorTests, BakedMapsKeepTheUvTransform)
+{
+    Image image;
+    ASSERT_TRUE(image.allocate(2, 2, 3));
+    image.set(0.4f, 0.4f, 0.4f, 1.0f);
+    std::vector<ImageAsset> images = { makeSourceImage(image, "map.png") };
+    InputTranslator translator(/*exportImages=*/true, images, "test");
+
+    Input map;
+    map.image = 0;
+    map.channel = AdobeTokens->rgb;
+    map.uvScale = GfVec2f(4.0f, 2.0f);
+    map.uvTranslation = GfVec2f(0.25f, 0.5f);
+
+    Input diffuse, metallic, roughness, normal;
+    ASSERT_TRUE(translator.translatePhong2PBR(Input(), map, Input(), diffuse, metallic, roughness));
+    ASSERT_TRUE(translator.translateNormals(map, Input(), normal));
+    for (const Input* out : { &diffuse, &metallic, &roughness, &normal }) {
+        EXPECT_GE(out->image, 0);
+        EXPECT_EQ(out->uvScale, map.uvScale);
+        EXPECT_EQ(out->uvTranslation, map.uvTranslation);
+    }
+}
+
 // Converts uniform specular and glossiness textures of the given sizes, without a diffuse texture,
 // and decodes the resulting roughness texture.
 static void
