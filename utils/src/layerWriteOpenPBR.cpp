@@ -408,8 +408,6 @@ writeOpenPBR(WriteSdfContext& ctx,
     // When not transcoding we do not write them, since a MaterialX / OpenPBR renderer will not use
     // these fields and might even fail to validate.
     if (ctx.options->preserveExtraMaterialInfo) {
-        // TODO turn into proper displacement setup
-        writeInput(UsdPreviewSurfaceTokens->displacement, material.displacement);
         writeInput(AsmTokens->anisotropyAngle, material.anisotropyAngle);
         writeInput(AsmTokens->coatSpecularLevel, material.coatSpecularLevel);
         writeInput(AsmTokens->volumeThickness, material.volumeThickness);
@@ -485,6 +483,32 @@ writeOpenPBR(WriteSdfContext& ctx,
     SdfPath surfaceShaderPath = parentPath.AppendChild(MtlXTokens->OpenPBR);
     createExtraConstantAttribute(ctx.sdfData, material, surfaceShaderPath);
 
-    // TODO: create displacement setup
+    // The displacement has a shader and a material output of its own
+    if (!material.displacement.isEmpty()) {
+        InputValues displacementValues;
+        InputConnections displacementConnections;
+        _setupOpenPbrInput(ctx,
+                           materialPath,
+                           parentPath,
+                           UsdPreviewSurfaceTokens->displacement,
+                           material.displacement,
+                           uvReaderResultPathMap,
+                           displacementValues,
+                           displacementConnections,
+                           remapping,
+                           materialInputs);
+        SdfPath displacementPath = createShader(ctx.sdfData,
+                                                parentPath,
+                                                TfToken("Displacement"),
+                                                MtlXTokens->ND_displacement_float,
+                                                "out",
+                                                displacementValues,
+                                                displacementConnections);
+        createShaderOutput(ctx.sdfData,
+                           materialPath,
+                           "mtlx:displacement",
+                           SdfValueTypeNames->Token,
+                           displacementPath);
+    }
 }
 }

@@ -120,6 +120,7 @@ def Xform "Scene"
                     }
                 }
             )
+            token outputs:mtlx:displacement.connect = </Scene/Materials/GeneralTestMaterial/OpenPBR/Displacement.outputs:out>
             token outputs:mtlx:surface.connect = </Scene/Materials/GeneralTestMaterial/OpenPBR/OpenPBR.outputs:out>
 
             def NodeGraph "OpenPBR"
@@ -152,7 +153,6 @@ def Xform "Scene"
                     float inputs:coat_roughness.connect = </Scene/Materials/GeneralTestMaterial.inputs:coatRoughness>
                     float inputs:coat_weight.connect = </Scene/Materials/GeneralTestMaterial.inputs:coatOpacity>
                     float inputs:coatSpecularLevel.connect = </Scene/Materials/GeneralTestMaterial.inputs:coatSpecularLevel>
-                    float inputs:displacement.connect = </Scene/Materials/GeneralTestMaterial.inputs:height>
                     color3f inputs:emission_color.connect = </Scene/Materials/GeneralTestMaterial.inputs:emissive>
                     float inputs:emission_luminance.connect = </Scene/Materials/GeneralTestMaterial.inputs:emissionLuminance>
                     color3f inputs:fuzz_color.connect = </Scene/Materials/GeneralTestMaterial.inputs:fuzzColor>
@@ -178,6 +178,13 @@ def Xform "Scene"
                     token outputs:out
                     custom bool unlit = 1
                     custom bool useSpecularWorkflow = 1
+                }
+
+                def Shader "Displacement"
+                {
+                    uniform token info:id = "ND_displacement_float"
+                    float inputs:displacement.connect = </Scene/Materials/GeneralTestMaterial.inputs:height>
+                    token outputs:out
                 }
             }
         }
