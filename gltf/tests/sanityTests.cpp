@@ -327,6 +327,50 @@ TEST(GlTFSanityTests, ImportDropsTrailingPartialTriangle)
     EXPECT_EQ(indices, VtIntArray({ 0, 1, 2 }));
 }
 
+// A triangle with an index past the last vertex is dropped without the other triangles of its
+// primitive.
+TEST(GlTFSanityTests, ImportDropsOutOfRangeTriangle)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    // Four FLOAT positions and the six UNSIGNED_SHORT indices 0 1 2, 0 2 7.
+    const std::filesystem::path gltfPath = tmp.path / "outOfRange.gltf";
+    writeFile(gltfPath, R"({
+  "asset": { "version": "2.0" },
+  "scene": 0,
+  "scenes": [ { "nodes": [ 0 ] } ],
+  "nodes": [ { "mesh": 0 } ],
+  "meshes": [ { "name": "OutOfRange",
+                "primitives": [ { "attributes": { "POSITION": 0 }, "indices": 1 } ] } ],
+  "buffers": [ { "byteLength": 60, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAACAPwAAgD8AAAAAAAAAAAAAgD8AAAAAAAABAAIAAAACAAcA" } ],
+  "bufferViews": [ { "buffer": 0, "byteOffset": 0, "byteLength": 48 },
+                   { "buffer": 0, "byteOffset": 48, "byteLength": 12 } ],
+  "accessors": [
+    { "bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3",
+      "min": [ 0, 0, 0 ], "max": [ 1, 1, 0 ] },
+    { "bufferView": 1, "componentType": 5123, "count": 6, "type": "SCALAR" } ]
+})");
+    UsdStageRefPtr stage = openAssetStage(gltfPath.string());
+    ASSERT_TRUE(stage);
+
+    UsdGeomMesh mesh;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        if (prim.IsA<UsdGeomMesh>()) {
+            mesh = UsdGeomMesh(prim);
+        }
+    }
+    ASSERT_TRUE(mesh);
+    VtVec3fArray points;
+    VtIntArray counts;
+    VtIntArray indices;
+    ASSERT_TRUE(mesh.GetPointsAttr().Get(&points));
+    ASSERT_TRUE(mesh.GetFaceVertexCountsAttr().Get(&counts));
+    ASSERT_TRUE(mesh.GetFaceVertexIndicesAttr().Get(&indices));
+    EXPECT_EQ(points.size(), 4u);
+    EXPECT_EQ(counts, VtIntArray({ 3 }));
+    EXPECT_EQ(indices, VtIntArray({ 0, 1, 2 }));
+}
+
 // KHR_materials_dispersion: maps dispersion to transmission_dispersion_scale and also sets
 // transmission_dispersion_abbe_number to the hardcoded value 20.0.
 TEST(GlTFSanityTests, ImportExtDispersion)
