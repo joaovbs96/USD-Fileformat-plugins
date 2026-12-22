@@ -969,3 +969,36 @@ TEST(OBJSanityTests, MtlDispIsDisplacement)
     EXPECT_FLOAT_EQ(height.scale[0], 0.3f);
     EXPECT_FLOAT_EQ(height.bias[0], 0.1f);
 }
+
+// A Ks, Ns or Pr of zero is a value: it does not fall back to the default of the Phong conversion
+// or of the surface shader.
+TEST(OBJSanityTests, MtlZeroSpecularAndRoughnessAreKept)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeFile(tmp.path / "zero.mtl",
+              "newmtl noSpecular\nKd 1 1 1\nKs 0 0 0\nNs 200\n"
+              "newmtl noShininess\nKd 1 1 1\nKs 1 1 1\nNs 0\n"
+              "newmtl smooth\nKd 1 1 1\nPr 0\n");
+    writeFile(tmp.path / "zero.obj",
+              "mtllib zero.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "usemtl noSpecular\nf 1 2 3\n"
+              "usemtl noShininess\nf 1 2 3\n"
+              "usemtl smooth\nf 1 2 3\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "zero.obj").string());
+    ASSERT_TRUE(stage);
+
+    for (const auto& [name, expected] : { std::pair("noSpecular", 1.0f),
+                                          std::pair("noShininess", 1.0f),
+                                          std::pair("smooth", 0.0f) }) {
+        float roughness = -1.0f;
+        const UsdPrim material =
+          stage->GetPrimAtPath(SdfPath(std::string("/zero/Materials/") + name));
+        ASSERT_TRUE(material) << name;
+        const UsdAttribute attr = material.GetAttribute(TfToken("inputs:specularRoughness"));
+        ASSERT_TRUE(attr && attr.Get(&roughness)) << name;
+        EXPECT_NEAR(roughness, expected, 1e-6f) << name;
+    }
+}
