@@ -3216,7 +3216,11 @@ importMeshes(ImportGltfContext& ctx)
                 }
             }
 
-            if (indicesIndex >= 0 && !skipLoadingData) {
+            // Triangles with a vertex that does not exist are dropped below, without the others
+            const bool hasTriangles = primitive.mode == TINYGLTF_MODE_TRIANGLES ||
+                                      primitive.mode == TINYGLTF_MODE_TRIANGLE_STRIP ||
+                                      primitive.mode == TINYGLTF_MODE_TRIANGLE_FAN;
+            if (indicesIndex >= 0 && !hasTriangles && !skipLoadingData) {
                 PXR_NS::VtArray<int> tempIndices;
                 getIndices(*ctx.gltf, indicesIndex, vertexCount, tempIndices);
 
