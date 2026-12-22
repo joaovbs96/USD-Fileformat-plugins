@@ -159,8 +159,23 @@ Image::read(const ImageAsset& imageAsset, int forceChannels)
     // note we force to forceChannels, instead of the true spec.nchannels, when requested
     channels = newChannels;
     pixels.resize(pixelCount);
-    input->read_image(0, 0, 0, channels, OIIO::TypeDesc::FLOAT, pixels.data());
+    const int fileChannels = std::min(channels, spec.nchannels);
+    input->read_image(
+      0, 0, 0, fileChannels, OIIO::TypeDesc::FLOAT, pixels.data(), channels * sizeof(float));
     input->close();
+    // Fill the channels that the file doesn't have: gray goes to all colors, and alpha is opaque
+    if (fileChannels < channels) {
+        for (size_t i = 0; i < pixels.size(); i += channels) {
+            const float alpha = fileChannels == 2 ? pixels[i + 1] : 1.0f;
+            for (int c = 1; c < channels; c++) {
+                if (c == 3) {
+                    pixels[i + c] = alpha;
+                } else if (fileChannels < 3) {
+                    pixels[i + c] = pixels[i];
+                }
+            }
+        }
+    }
     return true;
 }
 

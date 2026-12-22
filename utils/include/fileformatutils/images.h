@@ -55,6 +55,7 @@ public:
     bool allocate(unsigned int width, unsigned int height, unsigned int channels);
 
     /// Reads image data from an ImageAsset (which holds an encoded image like jpg, pgn, bmp, ...).
+    /// With \p forceChannels, gray fills all colors and a missing alpha is 1.
     bool read(const ImageAsset& imageAsset, int forceChannels = -1);
 
     /// Writes image data to an ImageAsset (The encoding type needs to have been specified on the

@@ -3111,6 +3111,35 @@ makeSourceImage(const Image& image, const std::string& name)
     return asset;
 }
 
+// Reading more channels than the image has repeats gray in all colors and adds an opaque alpha.
+TEST(InputTranslatorTests, ReadFillsMissingChannels)
+{
+    for (int fileChannels : { 1, 2, 3 }) {
+        SCOPED_TRACE(fileChannels);
+        Image image;
+        ASSERT_TRUE(image.allocate(3, 2, fileChannels));
+        for (size_t i = 0; i < image.pixels.size(); ++i) {
+            image.pixels[i] = static_cast<float>(i) * 15.0f / 255.0f;
+        }
+        const ImageAsset asset = makeSourceImage(image, "image.png");
+        for (int channels : { 3, 4 }) {
+            Image decoded;
+            ASSERT_TRUE(decoded.read(asset, channels));
+            ASSERT_EQ(decoded.pixels.size(), 6u * channels);
+            for (int i = 0; i < 6; ++i) {
+                const float* source = &image.pixels[i * fileChannels];
+                const float* pixel = &decoded.pixels[i * channels];
+                for (int c = 0; c < 3; ++c) {
+                    EXPECT_NEAR(pixel[c], source[fileChannels == 3 ? c : 0], 1e-5f);
+                }
+                if (channels == 4) {
+                    EXPECT_NEAR(pixel[3], fileChannels == 2 ? source[1] : 1.0f, 1e-5f);
+                }
+            }
+        }
+    }
+}
+
 // A Phong material with a specular and/or glossiness texture but no diffuse texture must
 // convert to PBR without aborting. The empty diffuse component is substituted with a default,
 // and the generated diffuse/metallic/roughness textures inherit the specular/gloss dimensions.
