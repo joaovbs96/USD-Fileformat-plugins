@@ -297,14 +297,17 @@ bumpToNormal(const Image& bump, Image& normal, float multiplier)
     float* normalDst = normal.pixels.data();
     for (int i = 0; i < h; i++) {
         for (int j = 0; j < w; j++) {
-            float center = bumpSrc[i * w + j];
-            float ny = i != 0 ? multiplier * (center - bumpSrc[(i - 1) * w + j]) : 0;
-            float nx = j != 0 ? multiplier * (bumpSrc[i * w + j - 1] - center) : 0;
-            float nz = sqrt(1.0f - std::min(1.0f, sqrt(nx * nx + ny * ny)));
+            // Central differences; the baked map repeats, so its edges wrap
+            float left = bumpSrc[i * w + (j + w - 1) % w];
+            float right = bumpSrc[i * w + (j + 1) % w];
+            float above = bumpSrc[((i + h - 1) % h) * w + j];
+            float below = bumpSrc[((i + 1) % h) * w + j];
+            GfVec3f n(multiplier * (left - right) / 2, multiplier * (below - above) / 2, 1.0f);
+            n.Normalize();
             int idx = 3 * (i * w + j);
-            normalDst[idx] = nx / 2 + 0.5f;
-            normalDst[idx + 1] = ny / 2 + 0.5f;
-            normalDst[idx + 2] = nz / 2 + 0.5f;
+            normalDst[idx] = n[0] / 2 + 0.5f;
+            normalDst[idx + 1] = n[1] / 2 + 0.5f;
+            normalDst[idx + 2] = n[2] / 2 + 0.5f;
         }
     }
     return true;

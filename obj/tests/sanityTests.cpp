@@ -142,8 +142,8 @@ TEST(OBJSanityTests, MtlBumpSlopeIsHeightDifferencePerTexel)
     UsdStageRefPtr stage = openAssetStage((tmp.path / "ramp.obj").string());
     ASSERT_TRUE(stage);
 
-    // The red channel of each baked normal map, which encodes x as x / 2 + 0.5
-    std::vector<float> reds;
+    // The slope of each baked normal map, whose colors encode the normal as n / 2 + 0.5
+    std::vector<float> slopes;
     std::set<std::string> files;
     for (const UsdPrim& prim : stage->Traverse()) {
         for (const UsdAttribute& attr : prim.GetAttributes()) {
@@ -161,11 +161,12 @@ TEST(OBJSanityTests, MtlBumpSlopeIsHeightDifferencePerTexel)
             normalAsset.image.assign(bytes.get(), bytes.get() + asset->GetSize());
             Image normal;
             ASSERT_TRUE(normal.read(normalAsset, 3));
-            reds.push_back(normal.pixels[3 * 2]);
+            const float* n = &normal.pixels[3 * 2];
+            slopes.push_back((0.5f - n[0]) / (n[2] - 0.5f));
         }
     }
-    ASSERT_EQ(reds.size(), 2u);
-    std::sort(reds.begin(), reds.end());
-    EXPECT_NEAR(reds[0], 0.5f - 0.2f * 2 / 2, 0.01f);
-    EXPECT_NEAR(reds[1], 0.5f - 0.2f / 2, 0.01f);
+    ASSERT_EQ(slopes.size(), 2u);
+    std::sort(slopes.begin(), slopes.end());
+    EXPECT_NEAR(slopes[0], 0.2f, 0.02f);
+    EXPECT_NEAR(slopes[1], 0.2f * 2, 0.02f);
 }
