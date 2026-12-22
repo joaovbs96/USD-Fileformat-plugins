@@ -283,12 +283,19 @@ countLineLen(const char* p, const char* end)
     return size;
 }
 
+/// Helper parsing function. Numbers and names are separated by spaces and tabs.
+inline bool
+isBlank(char c)
+{
+    return c == ' ' || c == '\t';
+}
+
 /// Helper parsing function. `p` is the moving pointer into the data.
 // Returns true if it reached the end of file or line.
 bool
 skipWhitespace(const char*& p, const char* end)
 {
-    for (; p < end && *p == ' '; p++)
+    for (; p < end && isBlank(*p); p++)
         ;
     return p >= end || *p == '\n' || *p == '\r' || *p == '\0';
 }
@@ -299,9 +306,9 @@ void
 skipTokens(const char*& p, const char* end, int count)
 {
     for (int i = 0; i < count; i++) {
-        for (; p < end && *p == ' '; p++)
+        for (; p < end && isBlank(*p); p++)
             ;
-        for (; p < end && *p != ' ' && *p != '\n' && *p != '\r' && *p != '\0'; p++)
+        for (; p < end && !isBlank(*p) && *p != '\n' && *p != '\r' && *p != '\0'; p++)
             ;
     }
 }
@@ -313,9 +320,9 @@ nextFloat(const char*& p, const char* end, float& x)
     const char* q;
     if (p >= end || *p == '\n')
         return false;
-    for (; p < end && *p == ' '; p++)
+    for (; p < end && isBlank(*p); p++)
         ;
-    for (q = p; q < end && *q != ' ' && *q != '\n' && *q != '\r' && *q != '\0'; q++)
+    for (q = p; q < end && !isBlank(*q) && *q != '\n' && *q != '\r' && *q != '\0'; q++)
         ;
     fast_float::from_chars_result result = fast_float::from_chars(p, q, x);
     if (result.ec != std::errc())
@@ -370,9 +377,9 @@ void
 nextText(const char*& p, const char* end, std::string& text)
 {
     const char* q;
-    for (; p < end && *p == ' '; p++)
+    for (; p < end && isBlank(*p); p++)
         ;
-    for (q = p; q < end && *q != ' ' && *q != '\n' && *q != '\r' && *q != '\0'; q++)
+    for (q = p; q < end && !isBlank(*q) && *q != '\n' && *q != '\r' && *q != '\0'; q++)
         ;
     text.assign(p, q - p);
 }
@@ -382,17 +389,17 @@ void
 nextConcatenatedText(const char*& p, const char* end, std::string& text)
 {
     const char* q;
-    for (; p < end && *p == ' '; p++)
+    for (; p < end && isBlank(*p); p++)
         ;
     while (p < end && *p != '\n' && *p != '\r' && *p != '\0') {
-        for (q = p; q < end && *q != ' ' && *q != '\n' && *q != '\r' && *q != '\0'; q++)
+        for (q = p; q < end && !isBlank(*q) && *q != '\n' && *q != '\r' && *q != '\0'; q++)
             ;
         if (!text.empty()) {
             text.append("_");
         }
         text.append(p, q - p);
         p = q;
-        for (; p < end && *p == ' '; p++)
+        for (; p < end && isBlank(*p); p++)
             ;
     }
 }
@@ -402,11 +409,11 @@ void
 nextFilename(const char*& p, const char* end, std::string& text)
 {
     const char* q;
-    for (; p < end && (*p == ' ' || *p == '\t'); p++)
+    for (; p < end && isBlank(*p); p++)
         ;
     for (q = p; q < end && *q != '.' && *q != '\n' && *q != '\r' && *q != '\0'; q++)
         ;
-    for (; q < end && *q != ' ' && *q != '\n' && *q != '\r' && *q != '\0'; q++)
+    for (; q < end && !isBlank(*q) && *q != '\n' && *q != '\r' && *q != '\0'; q++)
         ;
     text.assign(p, q - p);
     p = q;
@@ -417,7 +424,7 @@ void
 nextSpacedText(const char*& p, const char* end, std::string& text)
 {
     const char* q;
-    for (; p < end && *p == ' '; p++)
+    for (; p < end && isBlank(*p); p++)
         ;
     for (q = p; q < end && *q != '\n' && *q != '\r' && *q != '\0'; q++)
         ;
@@ -510,7 +517,7 @@ nextIndex(const char*& p, const char* end, bool& endOfLine, int& x)
     const char* q;
     if (p < end && *p == '/')
         p++;
-    for (q = p; q < end && *q != ' ' && *q != '/' && *q != '\n' && *q != '\r' && *q != '\0'; q++)
+    for (q = p; q < end && !isBlank(*q) && *q != '/' && *q != '\n' && *q != '\r' && *q != '\0'; q++)
         ;
     endOfLine = q >= end || *q == '\n' || (q + 1 < end && *(q + 1) == '\r');
     if (p == q)
@@ -593,9 +600,11 @@ readObjIntermediate(ObjIntermediate& inter)
 
     while (p < end - 2) { // -2 ensures at least 2 characters per line
         float f0, f1, f2, f3, f4, f5;
+        while (p < end - 2 && isBlank(*p))
+            p++;
         char c0 = *p;
         char c1 = *(p + 1);
-        if (c0 == 'v' && c1 == ' ') {
+        if (c0 == 'v' && isBlank(c1)) {
             p += 2;
             bool s0 = nextFloat(p, end, f0);
             bool s1 = nextFloat(p, end, f1);
@@ -616,7 +625,8 @@ readObjIntermediate(ObjIntermediate& inter)
             }
         } else if (c0 == 'v' && c1 == 't') {
             p += 3;
-            if (nextFloat(p, end, f0) && nextFloat(p, end, f1)) {
+            f1 = 0.0f; // The second value is optional
+            if (nextFloat(p, end, f0) && (skipWhitespace(p, end) || nextFloat(p, end, f1))) {
                 vtCount++;
                 inter.uvs.push_back(GfVec2f(f0, f1));
             } else {
@@ -632,7 +642,7 @@ readObjIntermediate(ObjIntermediate& inter)
                 setErrorOnIntermediate(inter, p);
                 return;
             }
-        } else if (c0 == 'f' && c1 == ' ') {
+        } else if (c0 == 'f' && isBlank(c1)) {
             p += 2;
             GfVec2i f;
             f[0] = inter.points.size();
@@ -685,13 +695,13 @@ readObjIntermediate(ObjIntermediate& inter)
             nextFilename(p, end, temp);
             inter.mdllibs.push_back(temp);
             addEntry(inter, EntryTypeMdllib);
-        } else if (c0 == 's' && c1 == ' ') {
-        } else if (c0 == 'g' && c1 == ' ') {
+        } else if (c0 == 's' && isBlank(c1)) {
+        } else if (c0 == 'g' && isBlank(c1)) {
             p += 2;
             inter.groups.push_back(std::string());
             nextConcatenatedText(p, end, inter.groups.back());
             addEntry(inter, EntryTypeG);
-        } else if (c0 == 'o' && c1 == ' ') {
+        } else if (c0 == 'o' && isBlank(c1)) {
             p += 2;
             inter.objects.push_back(std::string());
             nextText(p, end, inter.objects.back());
