@@ -292,7 +292,8 @@ bumpToNormal(const Image& bump, Image& normal, float multiplier)
         return false;
     int w = bump.width;
     int h = bump.height;
-    normal.allocate(w, h, 3);
+    if (!normal.allocate(w, h, 3))
+        return false;
     const float* bumpSrc = bump.pixels.data();
     float* normalDst = normal.pixels.data();
     for (int i = 0; i < h; i++) {
@@ -1883,7 +1884,7 @@ InputTranslator::translateNormals(const Input& bumpIn,
                 const ImageAsset& bumpAsset = mImagesSrc[bumpIn.image];
                 Image bump;
                 GUARD(bump.read(bumpAsset, 1), "Invalid bump image");
-                bumpToNormal(bump, normal, bumpScale);
+                GUARD(bumpToNormal(bump, normal, bumpScale), "Bump image is too large");
             }
             normalTexture = mImagesDst.size();
             mImagesDst.push_back(ImageAsset());
