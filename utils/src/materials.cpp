@@ -174,7 +174,7 @@ phongToPbr(const Image& diffuse,
         float specularBrightness =
           0.299 * specR * specR + 0.587 * specG * specG + 0.114 * specB * specB;
         float specularStrength = std::max(specR, std::max(specG, specB));
-        float rou = sqrt(2 / (shininessFactor * shin * specularIntensity + 2));
+        float rou = sqrt(2 / (std::max(0.0f, shininessFactor * shin * specularIntensity) + 2));
 
         // Treat near-zero roughness (high Phong shininess) as a perfect mirror. Kept consistent
         // with the value-based overload below.
@@ -239,7 +239,7 @@ phongToPbr(const GfVec3f& diffuse,
 
     // Roughness from Phong: alpha = sqrt(2 / (N_s + 2)), with specularIntensity accounting for
     // colored speculars.
-    roughness = sqrt(2 / (shininessFactor * shininess * specularIntensity + 2));
+    roughness = sqrt(2 / (std::max(0.0f, shininessFactor * shininess * specularIntensity) + 2));
 
     // High Phong shininess (above ~600, which maps to roughness below MIRROR_THRESHOLD) describes
     // a near-perfect mirror. Clamp the tiny residual to 0 so it renders as a clean mirror instead
@@ -289,7 +289,8 @@ static float
 phongRoughness(float shininess, const GfVec3f& specular, float shininessFactor)
 {
     float specularIntensity = 0.2125f * specular[0] + 0.7154f * specular[1] + 0.0721f * specular[2];
-    float roughness = sqrt(2.0f / (shininessFactor * shininess * specularIntensity + 2.0f));
+    float roughness =
+      sqrt(2.0f / (std::max(0.0f, shininessFactor * shininess * specularIntensity) + 2.0f));
     if (roughness < MIRROR_THRESHOLD) {
         roughness = 0.0f;
     }

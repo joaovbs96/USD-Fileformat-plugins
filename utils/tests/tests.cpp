@@ -3189,6 +3189,39 @@ TEST(InputTranslatorTests, Phong2PBROnlyGlossTexture)
     EXPECT_FALSE(decodedRoughness.pixels.empty());
 }
 
+// A negative shininess counts as zero, the roughest surface, instead of an undefined roughness.
+TEST(InputTranslatorTests, NegativeShininessIsRough)
+{
+    Image image;
+    ASSERT_TRUE(image.allocate(2, 2, 3));
+    image.set(1.0f, 1.0f, 1.0f, 1.0f);
+    std::vector<ImageAsset> images = { makeSourceImage(image, "specular.png") };
+    InputTranslator translator(/*exportImages=*/true, images, "test");
+
+    const Input diffuse{ VtValue(GfVec3f(0.5f)) };
+    const Input specular{ VtValue(GfVec3f(1.0f)) };
+    const Input shininess{ VtValue(-5.0f) };
+    Input specularMap;
+    specularMap.image = 0;
+    specularMap.channel = AdobeTokens->rgb;
+
+    Input albedo, metallic, roughness;
+    ASSERT_TRUE(
+      translator.translatePhong2PBR(diffuse, specular, shininess, albedo, metallic, roughness));
+    EXPECT_FLOAT_EQ(roughness.value.GetWithDefault(0.0f), 1.0f);
+
+    ASSERT_TRUE(translator.translatePhong2Roughness(specular, shininess, roughness));
+    EXPECT_FLOAT_EQ(roughness.value.GetWithDefault(0.0f), 1.0f);
+
+    ASSERT_TRUE(translator.translatePhong2Roughness(specularMap, shininess, roughness));
+    ASSERT_GE(roughness.image, 0);
+    Image baked;
+    ASSERT_TRUE(baked.read(translator.getImages()[roughness.image]));
+    for (float value : baked.pixels) {
+        EXPECT_FLOAT_EQ(value, 1.0f);
+    }
+}
+
 // Converts uniform specular and glossiness textures of the given sizes, without a diffuse texture,
 // and decodes the resulting roughness texture.
 static void
