@@ -141,6 +141,17 @@ importMaterialProperty(const ObjMap& map,
     return false;
 }
 
+// Imports Kd and map_Kd. A black Kd without a map is a color of its own, so unlike other zeros it
+// is kept: the base color of the surface shaders does not default to black.
+void
+importDiffuse(const ObjMaterial& m, Input& diffuse)
+{
+    importMaterialProperty(m.mapKd, diffuse, AdobeTokens->rgb, m.kd);
+    if (!m.mapKd.defined && m.kd == GfVec3f(0.0f)) {
+        diffuse.value = m.kd;
+    }
+}
+
 // Derives a PBR roughness value from a Phong/Blinn specular color and shininess exponent, without
 // the metallic solve. Plain OBJ (.mtl) materials carry no reflectivity or metalness channel, so
 // they should stay dielectric (metalness 0); running the full phong-to-PBR metallic solve on them
@@ -295,7 +306,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 Input anisotropy;
                 Input transmission;
                 Input absorptionColor;
-                importMaterialProperty(m.mapKd, diffuse, AdobeTokens->rgb, m.kd);
+                importDiffuse(m, diffuse);
                 bool hasRoughness =
                   importMaterialProperty(m.mapRoughness, roughness, AdobeTokens->r, m.roughness);
                 bool hasMetallic =
@@ -400,7 +411,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 Input anisotropy;
                 Input transmission;
                 Input absorptionColor;
-                importMaterialProperty(m.mapKd, diffuse, AdobeTokens->rgb, m.kd);
+                importDiffuse(m, diffuse);
                 bool hasRoughness =
                   importMaterialProperty(m.mapRoughness, roughness, AdobeTokens->r, m.roughness);
                 bool hasMetallic =

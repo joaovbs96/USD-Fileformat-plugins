@@ -892,3 +892,39 @@ TEST(OBJSanityTests, MtlEmissionAsmIntensityIsOne)
     EXPECT_EQ(asmCount, 1u);
 }
 #endif // USD_FILEFORMATS_ENABLE_ASM
+
+// A black Kd is written as the base color instead of leaving the surface shader's default.
+TEST(OBJSanityTests, MtlBlackDiffuse)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeFile(tmp.path / "black.mtl",
+              "newmtl black\nKd 0 0 0\nKe 1 1 1\n"
+              "newmtl unset\nKe 1 1 1\n");
+    writeFile(tmp.path / "black.obj",
+              "mtllib black.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "usemtl black\nf 1 2 3\n"
+              "usemtl unset\nf 1 2 3\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "black.obj").string());
+    ASSERT_TRUE(stage);
+
+    UsdData imported;
+    ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+    auto baseColor = [&](const std::string& name) {
+        for (const OpenPbrMaterial& m : imported.openPbrMaterials) {
+            if (m.name == name) {
+                return m.base_color.value;
+            }
+        }
+        for (const Material& m : imported.materials) {
+            if (m.name == name) {
+                return m.diffuseColor.value;
+            }
+        }
+        return VtValue();
+    };
+    EXPECT_EQ(baseColor("black"), VtValue(GfVec3f(0.0f)));
+    EXPECT_TRUE(baseColor("unset").IsEmpty());
+}
