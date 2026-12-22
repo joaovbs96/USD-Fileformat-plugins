@@ -406,6 +406,55 @@ TEST(OBJSanityTests, WriteMtlTransmissionFilterAsTf)
     EXPECT_EQ(text.str().find("Tr "), std::string::npos) << text.str();
 }
 
+// The scale and bias of a height texture are written as the -mm range of disp.
+TEST(OBJSanityTests, WriteMtlDispRange)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeSolidPng(tmp.path / "height.png", 2, 2, GfVec4f(0.5f, 0.5f, 0.5f, 1.0f));
+    writeFile(tmp.path / "height.usda", R"(#usda 1.0
+def Mesh "mesh" (
+    prepend apiSchemas = ["MaterialBindingAPI"]
+)
+{
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    rel material:binding = </m>
+}
+
+def Material "m"
+{
+    token outputs:surface.connect = </m/surface.outputs:surface>
+
+    def Shader "surface"
+    {
+        uniform token info:id = "UsdPreviewSurface"
+        float inputs:displacement.connect = </m/height.outputs:r>
+        token outputs:surface
+    }
+
+    def Shader "height"
+    {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @./height.png@
+        float4 inputs:scale = (0.25, 0.25, 0.25, 0.25)
+        float4 inputs:bias = (-0.125, -0.125, -0.125, -0.125)
+        float outputs:r
+    }
+}
+)");
+    UsdStageRefPtr stage = UsdStage::Open((tmp.path / "height.usda").string());
+    ASSERT_TRUE(stage);
+    ASSERT_TRUE(stage->Export((tmp.path / "out.obj").string()));
+
+    std::ifstream file(tmp.path / "out.mtl");
+    std::stringstream text;
+    text << file.rdbuf();
+    EXPECT_NE(text.str().find("disp -mm -0.125 0.25 "), std::string::npos) << text.str();
+}
+
 // A single Tr value is the transparency; d wins over it in either order, and a three value Tr is
 // the transmission filter written by older versions of the plugin.
 TEST(OBJSanityTests, MtlTrIsTransparency)

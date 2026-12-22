@@ -2125,6 +2125,9 @@ writeObjMaterials(const Obj& obj, const ObjMaterialLibrary& library, std::fstrea
             if (map.origin != GfVec3f(0.0f)) {
                 ss << " -o " << map.origin[0] << " " << map.origin[1] << " 0.0";
             }
+            if (map.base != 0.0f || map.gain != 1.0f) {
+                ss << " -mm " << map.base << " " << map.gain;
+            }
             ss << " " << map.filename << "\n";
         }
     };
