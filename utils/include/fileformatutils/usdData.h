@@ -387,6 +387,8 @@ struct USDFFUTILS_API Light
     float coneFalloff;  // Control the cutoff for disk light.
     float angle;        // Angular size of distant/sun light.
     ImageAsset texture; // IBL texture.
+    // Scale of the light prim itself, relative to its node.
+    PXR_NS::GfVec3f scale = PXR_NS::GfVec3f(1.0f, 1.0f, 1.0f);
 };
 
 constexpr PXR_NS::GfVec4f kDefaultTexScale = PXR_NS::GfVec4f(1.0f);
