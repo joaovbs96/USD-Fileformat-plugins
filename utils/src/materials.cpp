@@ -1922,9 +1922,10 @@ InputTranslator::translateNormals(const Input& bumpIn,
             norm.uri = key;
             norm.name = key;
             norm.format = ImageFormatPng;
-            // Without image export the pixels are only computed when the image is requested
+            // Without image export the pixels are only computed when the image is requested. 8 bits
+            // cannot store a flat normal, nor the small slopes of most bump maps
             if (mExportImages) {
-                normal.write(norm);
+                normal.write(norm, /*sixteenBit=*/true);
             }
         }
         normalsOut.image = normalTexture;

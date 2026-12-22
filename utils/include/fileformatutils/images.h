@@ -58,8 +58,8 @@ public:
     bool read(const ImageAsset& imageAsset, int forceChannels = -1);
 
     /// Writes image data to an ImageAsset (The encoding type needs to have been specified on the
-    /// asset)
-    bool write(ImageAsset& imageAsset) const;
+    /// asset). PNG images have 8 bits per channel, or 16 with \p sixteenBit.
+    bool write(ImageAsset& imageAsset, bool sixteenBit = false) const;
 
     /// Converts an image to a png
     static bool convertImageToPng(const ImageAsset& srcImageAsset, ImageAsset& dstImageAsset);
