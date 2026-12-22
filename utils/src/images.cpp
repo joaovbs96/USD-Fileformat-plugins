@@ -165,7 +165,7 @@ Image::read(const ImageAsset& imageAsset, int forceChannels)
 }
 
 bool
-Image::write(ImageAsset& imageAsset) const
+Image::write(ImageAsset& imageAsset, bool sixteenBit) const
 {
     // Check for invalid image dimensions or channels
     if (width < 1 || height < 1 || channels < 1) {
@@ -189,7 +189,8 @@ Image::write(ImageAsset& imageAsset) const
         return false;
     }
 
-    OIIO::ImageSpec spec(width, height, channels, OIIO::TypeDesc::FLOAT);
+    OIIO::ImageSpec spec(
+      width, height, channels, sixteenBit ? OIIO::TypeDesc::UINT16 : OIIO::TypeDesc::FLOAT);
     // XXX this is needed for PNG images to have correct alpha that is independent of the RGB
     // channels. This is important when packing channels into an image file, like color and opacity.
     // This allows having color pixels, but an opacity of zero.

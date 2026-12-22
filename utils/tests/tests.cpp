@@ -3189,6 +3189,30 @@ TEST(InputTranslatorTests, Phong2PBROnlyGlossTexture)
     EXPECT_FALSE(decodedRoughness.pixels.empty());
 }
 
+// The normal map baked from a bump map keeps a flat normal, the color (0.5, 0.5, 1), which 8 bits
+// per channel cannot store.
+TEST(InputTranslatorTests, BumpToNormalKeepsFlatNormal)
+{
+    Image heightImg;
+    ASSERT_TRUE(heightImg.allocate(2, 2, 1));
+    heightImg.set(0.4f, 0.4f, 0.4f, 1.0f);
+    std::vector<ImageAsset> images;
+    images.push_back(makeSourceImage(heightImg, "height.png"));
+    InputTranslator translator(/*exportImages=*/true, images, "test");
+
+    Input bumpIn, normalOut;
+    bumpIn.image = 0;
+    bumpIn.channel = AdobeTokens->r;
+    ASSERT_TRUE(translator.translateNormals(bumpIn, Input(), normalOut));
+    ASSERT_GE(normalOut.image, 0);
+    Image normal;
+    ASSERT_TRUE(normal.read(translator.getImages()[normalOut.image]));
+    ASSERT_EQ(normal.channels, 3);
+    EXPECT_NEAR(normal.pixels[0], 0.5f, 1e-4f);
+    EXPECT_NEAR(normal.pixels[1], 0.5f, 1e-4f);
+    EXPECT_NEAR(normal.pixels[2], 1.0f, 1e-4f);
+}
+
 // Converts uniform specular and glossiness textures of the given sizes, without a diffuse texture,
 // and decodes the resulting roughness texture.
 static void
