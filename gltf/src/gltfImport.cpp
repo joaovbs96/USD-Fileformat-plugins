@@ -4617,6 +4617,40 @@ _traverseNodes(ImportGltfContext& ctx,
     return usdNodeIndex;
 }
 
+// A glTF camera's view comes from the rotation and translation of its node, without the scale. USD
+// applies the scale, so the camera prim gets the inverse of its node's world scale. Nodes can share
+// a camera, so each scaled node gets a copy.
+void
+cancelCameraNodeScale(ImportGltfContext& ctx)
+{
+    for (Node& node : ctx.usd->nodes) {
+        if (node.camera < 0) {
+            continue;
+        }
+        GfMatrix4d world(1);
+        for (int i = &node - ctx.usd->nodes.data(); i >= 0; i = ctx.usd->nodes[i].parent) {
+            const Node& n = ctx.usd->nodes[i];
+            const GfQuatf rotation = n.rotation == GfQuatf(0) ? GfQuatf(1) : n.rotation;
+            world *= n.transform * GfMatrix4d().SetScale(GfVec3d(n.scale)) *
+                     GfMatrix4d().SetRotate(rotation) * GfMatrix4d().SetTranslate(n.translation);
+        }
+        GfVec3f scale(1);
+        for (int axis = 0; axis < 3; axis++) {
+            const double length = world.GetRow3(axis).GetLength();
+            if (length > 0) {
+                scale[axis] = 1 / length;
+            }
+        }
+        if (GfIsClose(scale, GfVec3f(1), 1e-5)) {
+            continue;
+        }
+        Camera camera = ctx.usd->cameras[node.camera];
+        camera.scale = scale;
+        node.camera = ctx.usd->cameras.size();
+        ctx.usd->cameras.push_back(camera);
+    }
+}
+
 // Import nodes from tinygltf Model to UsdData. We traverse the glTF nodes recursively
 // For nodes with mesh and skin, we add the mesh to the root node of the skeleton held by the skin.
 bool
@@ -4658,6 +4692,8 @@ importNodes(ImportGltfContext& ctx)
             }
         }
     }
+
+    cancelCameraNodeScale(ctx);
 
     // Set up relationships for skinned nodes, now that the traversal is done
     for (int nodeIndex : skinnedNodes) {

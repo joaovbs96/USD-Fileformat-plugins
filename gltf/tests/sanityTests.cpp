@@ -1057,6 +1057,51 @@ TEST(GlTFSanityTests, OrthographicCameraSize)
     EXPECT_NEAR(ortho.at("ymag").get<float>(), 2.0f, 1e-5f);
 }
 
+// A glTF camera ignores the scale of its node and of the node's parents, including when nodes share
+// the camera.
+TEST(GlTFSanityTests, CameraIgnoresNodeScale)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const std::filesystem::path gltfPath = tmp.path / "scaled_cameras.gltf";
+    writeFile(gltfPath, R"({
+  "asset": { "version": "2.0" },
+  "scene": 0,
+  "scenes": [ { "nodes": [ 0, 1, 2, 3 ] } ],
+  "nodes": [
+    { "name": "Plain", "camera": 0, "translation": [ 0, 0, 5 ] },
+    { "name": "Scaled", "camera": 0, "translation": [ 0, 0, 5 ], "scale": [ 2, 3, 4 ],
+      "rotation": [ 0, 0.6, 0, 0.8 ] },
+    { "name": "Mirrored", "camera": 0, "scale": [ -2, 1, 1 ] },
+    { "name": "Parent", "matrix": [ 0.5,0,0,0, 0,0.5,0,0, 0,0,0.5,0, 0,0,0,1 ], "children": [ 4 ] },
+    { "name": "Child", "camera": 0, "translation": [ 0, 0, 10 ] }
+  ],
+  "cameras": [ { "type": "orthographic",
+                 "orthographic": { "xmag": 1, "ymag": 1, "znear": 0.1, "zfar": 100 } } ]
+})");
+    UsdStageRefPtr stage = openAssetStage(gltfPath.string());
+    ASSERT_TRUE(stage);
+
+    std::map<std::string, GfMatrix4d> cameras;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        if (prim.GetTypeName() == TfToken("Camera")) {
+            cameras[prim.GetParent().GetName()] =
+              UsdGeomXformable(prim).ComputeLocalToWorldTransform(UsdTimeCode::Default());
+        }
+    }
+    ASSERT_EQ(cameras.size(), 4u);
+    for (const auto& [name, world] : cameras) {
+        for (int axis = 0; axis < 3; axis++) {
+            EXPECT_NEAR(world.GetRow3(axis).GetLength(), 1.0, 1e-5) << name;
+        }
+    }
+    // The rotation, translation and mirroring stay
+    EXPECT_NEAR(cameras["Scaled"][0][2], -0.96, 1e-5);
+    EXPECT_NEAR(cameras["Scaled"][3][2], 5.0, 1e-5);
+    EXPECT_NEAR(cameras["Mirrored"][0][0], -1.0, 1e-5);
+    EXPECT_NEAR(cameras["Child"][3][2], 5.0, 1e-5);
+}
+
 // KHR_materials_coat export — simple coat round-trip.
 // ExtCoatSimple.gltf uses coatIor=1.5 and coatDarkeningFactor=0.0, which are both equal to
 // the KHR_materials_clearcoat defaults.  On round-trip the exporter should therefore emit only
