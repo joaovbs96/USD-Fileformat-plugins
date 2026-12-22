@@ -140,6 +140,25 @@ _writeMetadata(SdfAbstractData* sdfData,
     return true;
 }
 
+// Writes the scale of a camera or light prim, unless it is 1
+void
+_writeScale(SdfAbstractData* sdfData, const SdfPath& primPath, const GfVec3f& scale)
+{
+    if (scale == GfVec3f(1)) {
+        return;
+    }
+    SdfPath p =
+      createAttributeSpec(sdfData, primPath, _tokens->xformOpScale, SdfValueTypeNames->Float3);
+    setAttributeDefaultValue(sdfData, p, scale, SdfValueTypeNames->Float3);
+    p = createAttributeSpec(sdfData,
+                            primPath,
+                            UsdGeomTokens->xformOpOrder,
+                            SdfValueTypeNames->TokenArray,
+                            SdfVariabilityUniform);
+    setAttributeDefaultValue(
+      sdfData, p, VtArray<TfToken>{ _tokens->xformOpScale }, SdfValueTypeNames->TokenArray);
+}
+
 void
 _writeCamera(SdfAbstractData* sdfData, const SdfPath& parentPath, const Camera& camera)
 {
@@ -176,16 +195,7 @@ _writeCamera(SdfAbstractData* sdfData, const SdfPath& parentPath, const Camera& 
     createAttr(UsdGeomTokens->fStop, SdfValueTypeNames->Float, camera.fStop);
     createAttr(UsdGeomTokens->focusDistance, SdfValueTypeNames->Float, camera.focusDistance);
 
-    if (camera.scale != GfVec3f(1)) {
-        createAttr(_tokens->xformOpScale, SdfValueTypeNames->Float3, camera.scale);
-        SdfPath p = createAttributeSpec(sdfData,
-                                        primPath,
-                                        UsdGeomTokens->xformOpOrder,
-                                        SdfValueTypeNames->TokenArray,
-                                        SdfVariabilityUniform);
-        setAttributeDefaultValue(
-          sdfData, p, VtArray<TfToken>{ _tokens->xformOpScale }, SdfValueTypeNames->TokenArray);
-    }
+    _writeScale(sdfData, primPath, camera.scale);
 }
 
 void
@@ -409,6 +419,8 @@ _writeLight(SdfAbstractData* sdfData, const SdfPath& parentPath, const Light& li
             TF_FATAL_ERROR("Invalid light type!");
             break;
     }
+
+    _writeScale(sdfData, lightPath, light.scale);
 }
 
 SdfPath

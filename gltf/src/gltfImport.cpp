@@ -4617,14 +4617,14 @@ _traverseNodes(ImportGltfContext& ctx,
     return usdNodeIndex;
 }
 
-// A glTF camera's view comes from the rotation and translation of its node, without the scale. USD
-// applies the scale, so the camera prim gets the inverse of its node's world scale. Nodes can share
-// a camera, so each scaled node gets a copy.
+// The scale of a glTF node changes neither the view of its camera nor the emission of its light. USD
+// applies the scale, so the camera or light prim gets the inverse of its node's world scale. Nodes
+// can share a camera or a light, so each scaled node gets a copy.
 void
-cancelCameraNodeScale(ImportGltfContext& ctx)
+cancelCameraAndLightNodeScale(ImportGltfContext& ctx)
 {
     for (Node& node : ctx.usd->nodes) {
-        if (node.camera < 0) {
+        if (node.camera < 0 && node.light < 0) {
             continue;
         }
         GfMatrix4d world(1);
@@ -4644,10 +4644,18 @@ cancelCameraNodeScale(ImportGltfContext& ctx)
         if (GfIsClose(scale, GfVec3f(1), 1e-5)) {
             continue;
         }
-        Camera camera = ctx.usd->cameras[node.camera];
-        camera.scale = scale;
-        node.camera = ctx.usd->cameras.size();
-        ctx.usd->cameras.push_back(camera);
+        if (node.camera >= 0) {
+            Camera camera = ctx.usd->cameras[node.camera];
+            camera.scale = scale;
+            node.camera = ctx.usd->cameras.size();
+            ctx.usd->cameras.push_back(camera);
+        }
+        if (node.light >= 0) {
+            Light light = ctx.usd->lights[node.light];
+            light.scale = scale;
+            node.light = ctx.usd->lights.size();
+            ctx.usd->lights.push_back(light);
+        }
     }
 }
 
@@ -4693,7 +4701,7 @@ importNodes(ImportGltfContext& ctx)
         }
     }
 
-    cancelCameraNodeScale(ctx);
+    cancelCameraAndLightNodeScale(ctx);
 
     // Set up relationships for skinned nodes, now that the traversal is done
     for (int nodeIndex : skinnedNodes) {

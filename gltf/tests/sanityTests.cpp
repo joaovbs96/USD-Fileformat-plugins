@@ -1102,6 +1102,52 @@ TEST(GlTFSanityTests, CameraIgnoresNodeScale)
     EXPECT_NEAR(cameras["Child"][3][2], 5.0, 1e-5);
 }
 
+// The scale of a node and of its parents moves a glTF light but does not change its emission, which
+// a UsdLux light multiplies by the area of the scaled light.
+TEST(GlTFSanityTests, LightIgnoresNodeScale)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const std::filesystem::path gltfPath = tmp.path / "scaled_lights.gltf";
+    writeFile(gltfPath, R"({
+  "asset": { "version": "2.0" },
+  "extensionsUsed": [ "KHR_lights_punctual" ],
+  "extensions": { "KHR_lights_punctual": { "lights": [
+    { "type": "spot", "intensity": 100, "spot": { "innerConeAngle": 0.2, "outerConeAngle": 0.5 } }
+  ] } },
+  "scene": 0,
+  "scenes": [ { "nodes": [ 0, 1, 2 ] } ],
+  "nodes": [
+    { "name": "Plain", "extensions": { "KHR_lights_punctual": { "light": 0 } } },
+    { "name": "Scaled", "translation": [ 0, 0, 5 ], "scale": [ 2, 3, 4 ],
+      "rotation": [ 0, 0.6, 0, 0.8 ], "extensions": { "KHR_lights_punctual": { "light": 0 } } },
+    { "name": "Parent", "scale": [ 0.1, 0.1, 0.1 ], "children": [ 3 ] },
+    { "name": "Child", "translation": [ 0, 0, 10 ],
+      "extensions": { "KHR_lights_punctual": { "light": 0 } } }
+  ]
+})");
+    UsdStageRefPtr stage = openAssetStage(gltfPath.string());
+    ASSERT_TRUE(stage);
+
+    std::map<std::string, GfMatrix4d> lights;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        if (prim.GetTypeName() == TfToken("SphereLight")) {
+            lights[prim.GetParent().GetName()] =
+              UsdGeomXformable(prim).ComputeLocalToWorldTransform(UsdTimeCode::Default());
+        }
+    }
+    ASSERT_EQ(lights.size(), 3u);
+    for (const auto& [name, world] : lights) {
+        for (int axis = 0; axis < 3; axis++) {
+            EXPECT_NEAR(world.GetRow3(axis).GetLength(), 1.0, 1e-5) << name;
+        }
+    }
+    // The rotation and translation stay
+    EXPECT_NEAR(lights["Scaled"][2][0], 0.96, 1e-5);
+    EXPECT_NEAR(lights["Scaled"][3][2], 5.0, 1e-5);
+    EXPECT_NEAR(lights["Child"][3][2], 1.0, 1e-5);
+}
+
 // KHR_materials_coat export — simple coat round-trip.
 // ExtCoatSimple.gltf uses coatIor=1.5 and coatDarkeningFactor=0.0, which are both equal to
 // the KHR_materials_clearcoat defaults.  On round-trip the exporter should therefore emit only
