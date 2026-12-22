@@ -254,6 +254,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                     inputTranslator.translateDirect(roughness, um.specular_roughness);
                 } else {
                     importMaterialProperty(m.mapKs, specular, AdobeTokens->rgb, m.ks);
+                    specular.colorspace = AdobeTokens->sRGB;
                     importMaterialProperty(
                       m.mapNs, glosiness, importChannel(m.mapNs.channel), m.ns);
                     if (options.importPhong) {
@@ -331,6 +332,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                     inputTranslator.translateDirect(roughness, um.roughness);
                 } else {
                     importMaterialProperty(m.mapKs, specular, AdobeTokens->rgb, m.ks);
+                    specular.colorspace = AdobeTokens->sRGB;
                     importMaterialProperty(
                       m.mapNs, glosiness, importChannel(m.mapNs.channel), m.ns);
                     if (options.importPhong) {
