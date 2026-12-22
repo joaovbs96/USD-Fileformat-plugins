@@ -101,6 +101,17 @@ imageWrapFromToken(const TfToken& wrap)
     return ImageWrap::Repeat;
 }
 
+// Multiplies the pixels of a texture input's image, decoded from sRGB if asked, by the input's
+// scale.
+void
+applyTextureScale(Image& image, const Input& input, bool decodeSrgb)
+{
+    for (size_t i = 0; i < image.pixels.size(); i++) {
+        const float value = decodeSrgb ? srgbToLinear(image.pixels[i]) : image.pixels[i];
+        image.pixels[i] = value * input.scale[i % image.channels];
+    }
+}
+
 // Resamples the image of a texture input to width x height, in place, so that it can be combined
 // pixel by pixel with textures of that size. The input's wrap modes apply at the image edges.
 // Returns false, leaving the image unchanged, on failure.
@@ -1660,6 +1671,20 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
         std::string key = "phong2pbr-" + std::to_string(diffuseIn.image) + "-" +
                           std::to_string(specularIn.image) + "-" +
                           std::to_string(glosinessIn.image);
+        // The values that stand in for a missing map. A shininess map without a factor gets a
+        // default one, since its values are at most 1.
+        const GfVec3f specularValue = specularIn.value.GetWithDefault(GfVec3f(0.5f));
+        const float shininessValue = glosinessIn.value.GetWithDefault(0.5f);
+        const float shininessFactor =
+          glosinessIn.image >= 0 && glosinessIn.scale == kDefaultTexScale ? 20.0f : 1.0f;
+        // The diffuse and specular maps are compared as they are encoded. Without a diffuse color
+        // only the roughness is of use, which needs the linear specular intensity.
+        const bool decodeSpecular = diffuseIn.image < 0 && diffuseIn.value.IsEmpty() &&
+                                    specularIn.colorspace == AdobeTokens->sRGB;
+        key += TfStringPrintf(
+          "-%zx",
+          TfHash::Combine(
+            specularValue, specularIn.scale, shininessValue, glosinessIn.scale, decodeSpecular));
         std::string diffuseKey = key + "-diff.png";
         std::string metallicKey = key + "-met.png";
         std::string roughnessKey = key + "-rou.png";
@@ -1695,6 +1720,8 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
                     GUARD(specular.read(mImagesSrc[specularIn.image], 3), "Invalid specular image");
                 if (glosinessIn.image != -1)
                     GUARD(shininess.read(mImagesSrc[glosinessIn.image], 1), "Invalid gloss image");
+                applyTextureScale(specular, specularIn, decodeSpecular);
+                applyTextureScale(shininess, glosinessIn, false);
 
                 // We need to regularize dimensions. Diffuse component has priority.
                 int width = diffuse.width;
@@ -1740,7 +1767,7 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
                     }
                     TF_DEBUG_MSG(FILE_FORMAT_UTIL, "Created specular component\n");
                     specular.allocate(width, height, 3);
-                    specular.set(0.5f, 0.5f, 0.5f, 1.0f);
+                    specular.set(specularValue[0], specularValue[1], specularValue[2], 1.0f);
                 }
                 if (shininessEmpty || shininessSize) {
                     if (shininessEmpty) {
@@ -1751,9 +1778,10 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
                     }
                     TF_DEBUG_MSG(FILE_FORMAT_UTIL, "Created shininess component\n");
                     shininess.allocate(width, height, 1);
-                    shininess.set(0.5f, 0.5f, 0.5f, 1.0f);
+                    shininess.set(shininessValue, shininessValue, shininessValue, 1.0f);
                 }
-                phongToPbr(diffuse, specular, shininess, albedo, roughness, metallic, 20);
+                phongToPbr(
+                  diffuse, specular, shininess, albedo, roughness, metallic, shininessFactor);
             }
 
             diffuseTexture = mImagesDst.size();

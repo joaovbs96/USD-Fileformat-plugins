@@ -4437,3 +4437,48 @@ TEST(MaterializeProceduralImage, UnresolvableAssetFailsLoudlyWithoutBytes)
     EXPECT_FALSE(adobe::usd::materializeProceduralImage("does/not/exist.sbsarimage", bytes, ext));
     EXPECT_TRUE(bytes.empty());
 }
+
+// The factors of specular and shininess maps, and the value of the one without a map, take part in
+// the baked roughness: sqrt(2 / (shininess * specular intensity + 2)).
+TEST(InputTranslatorTests, Phong2PBRAppliesFactors)
+{
+    Image specularImg, glossImg;
+    ASSERT_TRUE(specularImg.allocate(2, 2, 3));
+    specularImg.set(0.4f, 0.4f, 0.4f, 1.0f);
+    ASSERT_TRUE(glossImg.allocate(2, 2, 1));
+    glossImg.set(0.6f, 0.6f, 0.6f, 1.0f);
+    std::vector<ImageAsset> images;
+    images.push_back(makeSourceImage(specularImg, "spec.png"));
+    images.push_back(makeSourceImage(glossImg, "gloss.png"));
+    InputTranslator translator(/*exportImages=*/true, images, "test");
+
+    Input specularMap, specularValue, glossMap, glossValue;
+    specularMap.image = 0;
+    specularMap.channel = AdobeTokens->rgb;
+    specularMap.scale = GfVec4f(0.5f, 0.5f, 0.5f, 1.0f);
+    specularValue.value = GfVec3f(0.5f);
+    glossMap.image = 1;
+    glossMap.channel = AdobeTokens->r;
+    glossMap.scale = GfVec4f(100.0f);
+    glossValue.value = 30.0f;
+
+    auto bakedRoughness = [&](const Input& specular, const Input& gloss) {
+        Input diffuse, metallic, roughness;
+        Image baked;
+        EXPECT_TRUE(
+          translator.translatePhong2PBR(Input(), specular, gloss, diffuse, metallic, roughness));
+        EXPECT_TRUE(roughness.image >= 0 && baked.read(translator.getImages()[roughness.image]));
+        return baked.pixels.empty() ? -1.0f : baked.pixels[0];
+    };
+    auto expected = [](float shininess, float specular) {
+        return std::sqrt(2.0f / (shininess * specular + 2.0f));
+    };
+    const float tolerance = 1.5f / 255.0f;
+    EXPECT_NEAR(bakedRoughness(specularMap, glossMap), expected(60.0f, 0.2f), tolerance);
+    EXPECT_NEAR(bakedRoughness(specularMap, glossValue), expected(30.0f, 0.2f), tolerance);
+    EXPECT_NEAR(bakedRoughness(specularValue, glossMap), expected(60.0f, 0.5f), tolerance);
+    EXPECT_NEAR(bakedRoughness(specularMap, Input()), expected(0.5f, 0.2f), tolerance);
+    specularMap.colorspace = AdobeTokens->sRGB;
+    EXPECT_NEAR(
+      bakedRoughness(specularMap, glossMap), expected(60.0f, 0.5f * srgbToLinear(0.4f)), tolerance);
+}
