@@ -789,6 +789,48 @@ TEST(OBJSanityTests, MtlMapDReadsAlphaWhenPresent)
     EXPECT_EQ(opacityChannel("noalpha"), AdobeTokens->r);
 }
 
+// Maps of single values hold data, so their UsdPreviewSurface readers must not decode sRGB.
+TEST(OBJSanityTests, MtlScalarMapsAreRaw)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeSolidPng(tmp.path / "map.png", 2, 2, GfVec4f(0.5f, 0.5f, 0.5f, 0.5f));
+    writeFile(tmp.path / "maps.mtl",
+              "newmtl m\n"
+              "map_Kd map.png\n"
+              "map_Pr map.png\n"
+              "map_Pm map.png\n"
+              "map_d map.png\n"
+              "disp map.png\n");
+    writeFile(tmp.path / "maps.obj",
+              "mtllib maps.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "vt 0 0\nvt 1 0\nvt 0 1\n"
+              "usemtl m\nf 1/1 2/2 3/3\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "maps.obj").string());
+    ASSERT_TRUE(stage);
+
+    int scalarMaps = 0;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        UsdShadeShader shader(prim);
+        TfToken id;
+        if (!shader || !shader.GetShaderId(&id) || id != "UsdUVTexture") {
+            continue;
+        }
+        TfToken colorSpace;
+        if (UsdShadeInput input = shader.GetInput(TfToken("sourceColorSpace"))) {
+            input.Get(&colorSpace);
+        }
+        if (prim.GetName() == "diffuseColor") {
+            EXPECT_NE(colorSpace, TfToken("raw"));
+        } else {
+            EXPECT_EQ(colorSpace, TfToken("raw")) << prim.GetPath();
+            scalarMaps++;
+        }
+    }
+    EXPECT_GE(scalarMaps, 3);
+}
+
 // Ke is the emitted color itself, so the OpenPBR emission luminance is 1.
 TEST(OBJSanityTests, MtlEmissionIsNotScaled)
 {
