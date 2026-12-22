@@ -928,3 +928,44 @@ TEST(OBJSanityTests, MtlBlackDiffuse)
     EXPECT_EQ(baseColor("black"), VtValue(GfVec3f(0.0f)));
     EXPECT_TRUE(baseColor("unset").IsEmpty());
 }
+
+// The disp map becomes the displacement of the material, scaled and offset by -mm.
+TEST(OBJSanityTests, MtlDispIsDisplacement)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeSolidPng(tmp.path / "height.png", 2, 2, GfVec4f(0.5f, 0.5f, 0.5f, 1.0f));
+    writeFile(tmp.path / "disp.mtl",
+              "newmtl flat\nKd 0.8 0.8 0.8\n"
+              "newmtl displaced\nKd 0.8 0.8 0.8\ndisp -mm 0.1 0.3 height.png\n");
+    writeFile(tmp.path / "disp.obj",
+              "mtllib disp.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "vt 0 0\nvt 1 0\nvt 0 1\n"
+              "usemtl flat\nf 1/1 2/2 3/3\n"
+              "usemtl displaced\nf 1/1 2/2 3/3\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "disp.obj").string());
+    ASSERT_TRUE(stage);
+
+    UsdData imported;
+    ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+    auto displacement = [&](const std::string& name) {
+        for (const OpenPbrMaterial& m : imported.openPbrMaterials) {
+            if (m.name == name) {
+                return m.displacement;
+            }
+        }
+        for (const Material& m : imported.materials) {
+            if (m.name == name) {
+                return m.displacement;
+            }
+        }
+        return Input();
+    };
+    EXPECT_TRUE(displacement("flat").isEmpty());
+    const Input height = displacement("displaced");
+    EXPECT_GE(height.image, 0);
+    EXPECT_FLOAT_EQ(height.scale[0], 0.3f);
+    EXPECT_FLOAT_EQ(height.bias[0], 0.1f);
+}

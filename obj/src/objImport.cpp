@@ -267,6 +267,19 @@ importMapDChannel(const ObjMap& map)
     return importChannel(map.channel);
 }
 
+// Imports the disp map: a height along the normal in scene units, which -mm maps to
+// base + gain * texel.
+void
+importDisplacement(const ObjMaterial& m, InputTranslator& inputTranslator, Input& displacement)
+{
+    Input disp;
+    if (importMaterialProperty(m.disp, disp, importChannel(m.disp.channel), -1)) {
+        disp.scale = GfVec4f(m.disp.gain);
+        disp.bias = GfVec4f(m.disp.base);
+        inputTranslator.translateDirect(disp, displacement);
+    }
+}
+
 bool
 importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
 {
@@ -373,6 +386,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 // The slope of a bump map is its height difference per texel times -bm
                 inputTranslator.translateNormals(
                   bump, normal, um.geometry_normal, m.bump.bumpMultiplier);
+                importDisplacement(m, inputTranslator, um.displacement);
                 inputTranslator.translateDirect(opacity, um.geometry_opacity);
                 inputTranslator.translateDirect(ior, um.specular_ior);
                 inputTranslator.translateDirect(sheen, um.fuzz_weight);
@@ -466,6 +480,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
 
                 // The slope of a bump map is its height difference per texel times -bm
                 inputTranslator.translateNormals(bump, normal, um.normal, m.bump.bumpMultiplier);
+                importDisplacement(m, inputTranslator, um.displacement);
                 inputTranslator.translateDirect(opacity, um.opacity);
                 inputTranslator.translateDirect(ior, um.ior);
                 inputTranslator.translateDirect(clearcoat, um.clearcoat);

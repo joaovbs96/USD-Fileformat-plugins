@@ -831,6 +831,26 @@ readOpenPbrMaterial(ReadLayerContext& ctx, OpenPbrMaterial& material, const UsdS
     return success;
 }
 
+// Reads the displacement shader next to an OpenPBR surface
+void
+readMaterialXDisplacement(ReadLayerContext& ctx,
+                          OpenPbrMaterial& material,
+                          const UsdShadeMaterial& usdMaterial)
+{
+    UsdShadeShader shader = usdMaterial.ComputeDisplacementSource({ MtlXTokens->mtlx });
+    TfToken shaderId;
+    if (!shader || !shader.GetShaderId(&shaderId) ||
+        shaderId != MtlXTokens->ND_displacement_float) {
+        return;
+    }
+    InputContext inputContext = {
+        ctx, UsdPreviewSurfaceTokens->displacement, materialXHandlers, material.displacement
+    };
+    if (!readSurfaceInput(inputContext, shader)) {
+        TF_WARN("Failed to read the displacement shader %s", shader.GetPath().GetText());
+    }
+}
+
 // -------------------------------------------------------------------------------------------------
 
 bool
@@ -854,7 +874,9 @@ readMaterial(ReadLayerContext& ctx, const UsdPrim& prim)
     }
 
     bool success = readOpenPbrMaterial(ctx, material, surface);
-    if (!success) {
+    if (success) {
+        readMaterialXDisplacement(ctx, material, usdMaterial);
+    } else {
         success = readASMMaterial(ctx, material, surface);
         if (!success) {
             success = readUsdPreviewSurfaceMaterial(ctx, material, surface);
