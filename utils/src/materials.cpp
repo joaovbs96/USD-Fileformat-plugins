@@ -1658,7 +1658,8 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
                                     // const Input& ns,
                                     Input& diffuseOut,
                                     Input& metallicOut,
-                                    Input& roughnessOut)
+                                    Input& roughnessOut,
+                                    float defaultShininess)
 {
     if (!diffuseIn.value.IsEmpty() && !diffuseIn.value.IsHolding<GfVec3f>())
         return false;
@@ -1673,20 +1674,23 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
         std::string key = "phong2pbr-" + std::to_string(diffuseIn.image) + "-" +
                           std::to_string(specularIn.image) + "-" +
                           std::to_string(glosinessIn.image);
-        // The values that stand in for a missing map. A shininess map without a factor gets a
-        // default one, since its values are at most 1.
+        // The values that stand in for a missing map. A shininess map without a factor gets the
+        // default one.
         const GfVec3f specularValue = specularIn.value.GetWithDefault(GfVec3f(0.5f));
         const float shininessValue = glosinessIn.value.GetWithDefault(0.5f);
         const float shininessFactor =
-          glosinessIn.image >= 0 && glosinessIn.scale == kDefaultTexScale ? 20.0f : 1.0f;
+          glosinessIn.image >= 0 && glosinessIn.scale == kDefaultTexScale ? defaultShininess : 1.0f;
         // The diffuse and specular maps are compared as they are encoded. Without a diffuse color
         // only the roughness is of use, which needs the linear specular intensity.
         const bool decodeSpecular = diffuseIn.image < 0 && diffuseIn.value.IsEmpty() &&
                                     specularIn.colorspace == AdobeTokens->sRGB;
-        key += TfStringPrintf(
-          "-%zx",
-          TfHash::Combine(
-            specularValue, specularIn.scale, shininessValue, glosinessIn.scale, decodeSpecular));
+        key += TfStringPrintf("-%zx",
+                              TfHash::Combine(specularValue,
+                                              specularIn.scale,
+                                              shininessValue,
+                                              glosinessIn.scale,
+                                              shininessFactor,
+                                              decodeSpecular));
         std::string diffuseKey = key + "-diff.png";
         std::string metallicKey = key + "-met.png";
         std::string roughnessKey = key + "-rou.png";

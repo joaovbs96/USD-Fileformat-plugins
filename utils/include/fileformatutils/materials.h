@@ -146,13 +146,15 @@ public:
                         Input& out,
                         bool intermediate = false);
 
-    /// Generates PBR output values based on phong input values.
+    /// Generates PBR output values based on phong input values. `defaultShininess` is the factor
+    /// of a shininess map that has none.
     bool translatePhong2PBR(const Input& diffuseIn,
                             const Input& specularIn,
                             const Input& glosinessIn,
                             Input& diffuseOut,
                             Input& metallicOut,
-                            Input& roughnessOut);
+                            Input& roughnessOut,
+                            float defaultShininess = 20.0f);
 
     /// Computes only the roughness component of a Phong-to-PBR conversion, leaving metallic
     /// untouched. Use this when the caller provides an explicit metallic/reflectionFactor value
