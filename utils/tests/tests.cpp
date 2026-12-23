@@ -34,6 +34,7 @@ governing permissions and limitations under the License.
 #include <pxr/base/vt/array.h>
 #include <pxr/base/vt/dictionary.h>
 #include <pxr/base/work/dispatcher.h>
+#include <pxr/base/work/loops.h>
 #include <pxr/base/work/threadLimits.h>
 #include <pxr/usd/ar/asset.h>
 #include <pxr/usd/sdf/abstractData.h>
@@ -4860,4 +4861,67 @@ TEST(ResolverTests, BufferOutlivesTheCachedAsset)
       resolver.OpenAsset("buffer.package", "map.png")->GetBuffer();
     Resolver::clearCache("buffer.package");
     EXPECT_TRUE(std::all_of(buffer.get(), buffer.get() + size, [](char c) { return c == 1; }));
+}
+
+// Gives two images that are computed by tasks when they are first read
+class ComputingResolver : public Resolver
+{
+public:
+    static constexpr size_t kSize = 2 << 20;
+    std::atomic<int> packagesRead{ 0 };
+    std::atomic<int> imagesComputed{ 0 };
+
+    ComputingResolver()
+      : Resolver("ComputingResolver")
+    {}
+
+protected:
+    void readCache(const std::string&, std::vector<ImageAsset>& images) override
+    {
+        ++packagesRead;
+        for (const uint8_t value : { 1, 2 }) {
+            ImageAsset& image = images.emplace_back();
+            image.uri = std::to_string(value) + ".png";
+            image.compute = [this, value](ImageAsset& computed) {
+                ++imagesComputed;
+                computed.image.resize(kSize);
+                WorkParallelForN(kSize, [&](size_t begin, size_t end) {
+                    std::fill(computed.image.begin() + begin, computed.image.begin() + end, value);
+                });
+                return true;
+            };
+        }
+    }
+};
+
+TEST(ResolverTests, ComputedImagesOutliveTheCache)
+{
+    ComputingResolver resolver;
+    std::atomic<int> wrong{ 0 };
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 4; ++t) {
+        threads.emplace_back([&] {
+            for (int i = 0; i < 50; ++i) {
+                for (const char value : { 1, 2 }) {
+                    std::shared_ptr<ArAsset> asset =
+                      resolver.OpenAsset("computed.package", std::to_string(value) + ".png");
+                    const size_t size = asset->GetSize();
+                    std::shared_ptr<const char> buffer = asset->GetBuffer();
+                    asset.reset();
+                    Resolver::clearCache("computed.package");
+                    wrong += size == ComputingResolver::kSize &&
+                                 std::all_of(buffer.get(),
+                                             buffer.get() + size,
+                                             [&](char c) { return c == value; })
+                               ? 0
+                               : 1;
+                }
+            }
+        });
+    }
+    for (std::thread& thread : threads) {
+        thread.join();
+    }
+    EXPECT_EQ(wrong, 0);
+    EXPECT_LE(resolver.imagesComputed, 2 * resolver.packagesRead);
 }
