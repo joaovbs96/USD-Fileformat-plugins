@@ -56,6 +56,17 @@ writeObjMap(const UsdData& usd, ObjMap& map, const Input& input)
     }
 }
 
+// A height map keeps its scale and bias, which disp takes as the -mm range
+void
+writeObjDisp(const UsdData& usd, ObjMap& map, const Input& input)
+{
+    writeObjMap(usd, map, input);
+    if (map.defined) {
+        map.base = input.bias[0];
+        map.gain = input.scale[0];
+    }
+}
+
 void
 exportMesh(Obj& obj,
            const UsdData& usd,
@@ -261,7 +272,7 @@ exportObj(const ExportObjOptions& options, const UsdData& usd, Obj& obj)
                 writeObjMap(usd, om.mapKd, m.base_color);
                 writeObjMap(usd, om.norm, m.geometry_normal);
                 writeObjMap(usd, om.mapD, m.geometry_opacity);
-                writeObjMap(usd, om.disp, m.displacement);
+                writeObjDisp(usd, om.disp, m.displacement);
             } else {
                 const Material& m = usd.materials[i];
                 writeObjMaterialValue(om.kd, m.diffuseColor);
@@ -270,7 +281,7 @@ exportObj(const ExportObjOptions& options, const UsdData& usd, Obj& obj)
                 writeObjMap(usd, om.mapKd, m.diffuseColor);
                 writeObjMap(usd, om.norm, m.normal);
                 writeObjMap(usd, om.mapD, m.opacity);
-                writeObjMap(usd, om.disp, m.displacement);
+                writeObjDisp(usd, om.disp, m.displacement);
                 // Note, the code above is only writing a small subset of the overall material model
                 // to the MTL library. This should be expanded.
                 // We'll keep the snippet below in case we want to use it again with a reworked
