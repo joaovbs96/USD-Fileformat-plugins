@@ -101,8 +101,8 @@ AssetCacheSingleton::populateCache(const std::string& resolvedPackagePath,
     }
 }
 
-AssetMap*
-AssetCacheSingleton::acquireAssetMap(
+std::shared_ptr<ArAsset>
+AssetCacheSingleton::acquireAsset(
   const std::string& resolvedPackagePath,
   const std::string& resolvedPackagedPath,
   std::stringstream& ss,
@@ -132,7 +132,10 @@ AssetCacheSingleton::acquireAssetMap(
         populateCache(resolvedPackagePath, std::move(images));
         assetMap = &mAssetCache[resolvedPackagePath];
     }
-    return assetMap;
+
+    // Another thread can change or erase the map as soon as the lock is released
+    auto assetIt = assetMap->assets.find(resolvedPackagedPath);
+    return assetIt != assetMap->assets.end() ? assetIt->second : nullptr;
 }
 
 } // namespace adobe::usd

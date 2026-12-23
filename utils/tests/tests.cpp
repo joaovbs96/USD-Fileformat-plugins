@@ -22,6 +22,7 @@ governing permissions and limitations under the License.
 #include <fileformatutils/layerWriteShared.h>
 #include <fileformatutils/materials.h>
 #include <fileformatutils/naming.h>
+#include <fileformatutils/resolver.h>
 #include <fileformatutils/sdfUtils.h>
 #include <fileformatutils/usdData.h>
 
@@ -49,11 +50,14 @@ governing permissions and limitations under the License.
 #include <pxr/usd/usdShade/shader.h>
 #include <pxr/usd/usdShade/utils.h>
 
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <random>
+#include <thread>
 #include <tuple>
 
 // Set to true to (re-)generate USDA baselines, false to compare against them
@@ -4691,4 +4695,49 @@ TEST(InputTranslatorTests, Phong2PBRAppliesFactors)
     specularMap.colorspace = AdobeTokens->sRGB;
     EXPECT_NEAR(
       bakedRoughness(specularMap, glossMap), expected(60.0f, 0.5f * srgbToLinear(0.4f)), tolerance);
+}
+
+// Resolves packages with one image, "map.png"
+class TestResolver : public Resolver
+{
+public:
+    explicit TestResolver(std::function<void()> onRead = nullptr, size_t imageSize = 1)
+      : Resolver("TestResolver")
+      , mOnRead(std::move(onRead))
+      , mImageSize(imageSize)
+    {}
+
+protected:
+    void readCache(const std::string&, std::vector<ImageAsset>& images) override
+    {
+        if (mOnRead) {
+            mOnRead();
+        }
+        ImageAsset& image = images.emplace_back();
+        image.uri = "map.png";
+        image.image.assign(mImageSize, 1);
+    }
+
+private:
+    std::function<void()> mOnRead;
+    size_t mImageSize;
+};
+
+TEST(ResolverTests, OpenAssetWhileTheCacheIsCleared)
+{
+    TestResolver resolver;
+    std::atomic<int> missing{ 0 };
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 4; ++t) {
+        threads.emplace_back([&] {
+            for (int i = 0; i < 50000; ++i) {
+                missing += resolver.OpenAsset("cleared.package", "map.png") ? 0 : 1;
+                Resolver::clearCache("cleared.package");
+            }
+        });
+    }
+    for (std::thread& thread : threads) {
+        thread.join();
+    }
+    EXPECT_EQ(missing, 0);
 }
