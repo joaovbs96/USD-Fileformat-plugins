@@ -17,6 +17,7 @@ governing permissions and limitations under the License.
 #include <fileformatutils/test.h>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <map>
 #include <obj.h>
 #include <pxr/base/tf/diagnosticMgr.h>
 #include <pxr/usd/ar/asset.h>
@@ -175,6 +176,47 @@ TEST(OBJSanityTests, MtlKeywordsMatchWholeWords)
         }
     }
     EXPECT_FLOAT_EQ(opacity, 0.5f);
+}
+
+// Textures of the same file name in different folders stay two textures.
+TEST(OBJSanityTests, TexturesWithTheSameNameStayApart)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    std::filesystem::create_directories(tmp.path / "red");
+    std::filesystem::create_directories(tmp.path / "blue");
+    writeSolidPng(tmp.path / "red" / "color.png", 2, 2, GfVec4f(1.0f, 0.0f, 0.0f, 1.0f));
+    writeSolidPng(tmp.path / "blue" / "color.png", 2, 2, GfVec4f(0.0f, 0.0f, 1.0f, 1.0f));
+    writeFile(tmp.path / "two.mtl",
+              "newmtl red\nmap_Kd red/color.png\n"
+              "newmtl blue\nmap_Kd blue/color.png\n");
+    writeFile(tmp.path / "two.obj",
+              "mtllib two.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "vt 0 0\nvt 1 0\nvt 0 1\n"
+              "usemtl red\nf 1/1 2/2 3/3\n"
+              "usemtl blue\nf 1/1 2/2 3/3\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "two.obj").string());
+    ASSERT_TRUE(stage);
+
+    UsdData imported;
+    ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+    std::map<std::string, int> textures;
+    for (const OpenPbrMaterial& m : imported.openPbrMaterials) {
+        textures[m.name] = m.base_color.image;
+    }
+    for (const Material& m : imported.materials) {
+        textures[m.name] = m.diffuseColor.image;
+    }
+    ASSERT_EQ(textures.size(), 2u);
+    for (const auto& [name, index] : textures) {
+        SCOPED_TRACE(name);
+        ASSERT_GE(index, 0);
+        Image image;
+        ASSERT_TRUE(image.read(imported.images[index]));
+        EXPECT_FLOAT_EQ(image.pixels[0], name == "red" ? 1.0f : 0.0f);
+    }
 }
 
 // map_bump is read as an alias of bump.

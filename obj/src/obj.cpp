@@ -1342,6 +1342,22 @@ addImage(Obj& obj,
     return it.first->second;
 };
 
+/// Numbers the images that share a file name, as files of different folders can: the materials
+/// refer to an image by its name.
+void
+uniquifyImageNames(std::vector<ImageAsset>& images)
+{
+    std::set<std::string> uris;
+    for (ImageAsset& image : images) {
+        const std::string stem = image.name;
+        const std::string suffix = image.uri.substr(stem.size());
+        for (int n = 1; !uris.insert(image.uri).second; n++) {
+            image.name = stem + std::to_string(n);
+            image.uri = image.name + suffix;
+        }
+    }
+}
+
 /// Helper function used in `readObjMtl` and `readObjMdl`.
 /// Retrieves an ObjMaterial stored in the `materialMap` map, by name.
 /// Creates a new one if not found.
@@ -1914,6 +1930,7 @@ readObj(Obj& obj, const std::string& filename, bool readImages)
                   "Failed parsing mtl");
             }
         }
+        uniquifyImageNames(obj.images);
     }
     return true;
 }
