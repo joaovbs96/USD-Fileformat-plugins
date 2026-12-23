@@ -12,8 +12,10 @@ governing permissions and limitations under the License.
 #pragma once
 #include <cstdint>
 #include <pxr/base/gf/matrix4d.h>
+#include <pxr/base/gf/quatf.h>
 #include <pxr/base/vt/array.h>
 #include <tiny_gltf.h>
+#include <type_traits>
 
 namespace adobe::usd {
 
@@ -122,6 +124,9 @@ readAccessorInts(const tinygltf::Model& model,
 
 void
 addToTimeMap(std::vector<float>& globalTime, const PXR_NS::VtArray<float>& time);
+
+// Interpolates between the keys around each global time, rotations along the shorter arc. The first
+// and the last value hold outside of the keys.
 template<typename T>
 void
 interpolateData(const std::vector<float>& globalTimes,
@@ -130,7 +135,7 @@ interpolateData(const std::vector<float>& globalTimes,
                 PXR_NS::VtArray<T>& interpolatedData)
 {
     size_t w0 = 0;
-    size_t w1 = 1;
+    size_t w1 = times.size() > 1 ? 1 : 0;
     for (size_t i = 0; i < globalTimes.size(); i++) {
         float t = globalTimes[i];
         float t0 = times[w0];
@@ -143,8 +148,13 @@ interpolateData(const std::vector<float>& globalTimes,
         t = std::min(t, t1);
         auto v0 = data[w0];
         auto v1 = data[w1];
-        auto v2 = (v1 - v0) * (t - t0) / (t1 - t0) + v0;
-        interpolatedData[i] = v2;
+        if (t >= t1) {
+            interpolatedData[i] = v1;
+        } else if constexpr (std::is_same_v<T, PXR_NS::GfQuatf>) {
+            interpolatedData[i] = PXR_NS::GfSlerp((t - t0) / (t1 - t0), v0, v1);
+        } else {
+            interpolatedData[i] = (v1 - v0) * (t - t0) / (t1 - t0) + v0;
+        }
     }
 }
 

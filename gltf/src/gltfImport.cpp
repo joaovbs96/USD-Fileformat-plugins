@@ -3848,6 +3848,55 @@ getExpectedGltfType<PXR_NS::GfQuatf>()
     return TINYGLTF_TYPE_VEC4; // For rotation (quaternion)
 }
 
+// USD interpolates linearly between time samples, rotations along the shorter arc. The other glTF
+// interpolations become samples between the keys that come close to them.
+constexpr float STEP_DURATION = 1e-4f;      // seconds from a held value to the next one
+constexpr float SPLINE_SAMPLE_RATE = 60.0f; // per second
+constexpr float MAX_SPLINE_SAMPLES = 64.0f; // between two keys
+
+// Appends the time samples of an animation sampler. For CUBICSPLINE, `keys` has the in-tangent, the
+// value and the out-tangent of each time, else the value.
+template<typename T>
+void
+addTimeSamples(const std::string& interpolation,
+               const PXR_NS::VtArray<float>& times,
+               const PXR_NS::VtArray<T>& keys,
+               TimeValues<T>& values)
+{
+    const bool isStep = interpolation == "STEP";
+    const bool isSpline = interpolation == "CUBICSPLINE";
+    auto addSample = [&](float time, const T& value) {
+        values.times.push_back(time);
+        values.values.push_back(value);
+    };
+    for (size_t k = 0; k < times.size(); k++) {
+        if (isStep && k > 0 && times[k] - STEP_DURATION > times[k - 1]) {
+            addSample(times[k] - STEP_DURATION, keys[k - 1]);
+        }
+        addSample(times[k], keys[isSpline ? 3 * k + 1 : k]);
+        if (isSpline && k + 1 < times.size()) {
+            const float duration = times[k + 1] - times[k];
+            const T& v0 = keys[3 * k + 1];
+            const T outTangent = keys[3 * k + 2] * duration;
+            const T inTangent = keys[3 * k + 3] * duration;
+            const T& v1 = keys[3 * k + 4];
+            const float count = std::min(std::max(1.0f, std::ceil(duration * SPLINE_SAMPLE_RATE)),
+                                         MAX_SPLINE_SAMPLES);
+            for (float i = 1; i < count; i++) {
+                const float t = i / count;
+                const float t2 = t * t;
+                const float t3 = t2 * t;
+                T value = v0 * (2 * t3 - 3 * t2 + 1) + outTangent * (t3 - 2 * t2 + t) +
+                          v1 * (3 * t2 - 2 * t3) + inTangent * (t3 - t2);
+                if constexpr (std::is_same_v<T, PXR_NS::GfQuatf>) {
+                    value.Normalize();
+                }
+                addSample(times[k] + t * duration, value);
+            }
+        }
+    }
+}
+
 template<typename T>
 bool
 importChannel(const tinygltf::Model& gltf,
@@ -3905,7 +3954,6 @@ importChannel(const tinygltf::Model& gltf,
             return false;
         }
 
-        int offset = values.times.size();
         int count = getAccessorElementCount(gltf, sampler.input);
         int count2 = getAccessorElementCount(gltf, sampler.output);
 
@@ -3926,11 +3974,11 @@ importChannel(const tinygltf::Model& gltf,
         }
 
         // Per the glTF 2.0 spec, an animation sampler's input and output accessors
-        // must have the same element count for STEP/LINEAR interpolation (we do not
-        // implement CUBICSPLINE here). Mismatched counts produce a TimeValues whose
-        // times and values arrays have different sizes, which downstream writers
-        // index into using times.size(), causing an out-of-bounds read on values.
-        if (count != count2) {
+        // must have the same element count for STEP/LINEAR interpolation, and the output
+        // has two tangents per value for CUBICSPLINE. Mismatched counts would cause
+        // out-of-bounds reads of the values.
+        const size_t valuesPerTime = sampler.interpolation == "CUBICSPLINE" ? 3 : 1;
+        if (count * valuesPerTime != static_cast<size_t>(count2)) {
             TF_WARN("Animation sampler input count %d does not match output count %d for "
                     "channel '%s'; rejecting sampler",
                     count,
@@ -3939,27 +3987,22 @@ importChannel(const tinygltf::Model& gltf,
             return false;
         }
 
-        values.times.resize(offset + count);
-        values.values.resize(offset + count2);
+        PXR_NS::VtArray<float> times(count);
+        PXR_NS::VtArray<T> keys(count2);
 
-        // Destination capacities (in floats) for the regions we're about to fill, starting at
-        // `offset`. times is a float array, so its capacity is the element count. values is an
-        // array of T, so each element holds sizeof(T)/sizeof(float) floats.
+        // Destination capacities in floats: each element of keys holds sizeof(T)/sizeof(float)
+        // floats.
         const size_t floatsPerValue = sizeof(T) / sizeof(float);
-        const size_t timesCapacityFloats = values.times.size() - offset;
-        const size_t valuesCapacityFloats = (values.values.size() - offset) * floatsPerValue;
-        readAccessorDataToFloat(gltf,
-                                sampler.input,
-                                reinterpret_cast<float*>(values.times.data() + offset),
-                                timesCapacityFloats);
+        readAccessorDataToFloat(gltf, sampler.input, times.data(), times.size());
         readAccessorDataToFloat(gltf,
                                 sampler.output,
-                                reinterpret_cast<float*>(values.values.data() + offset),
-                                valuesCapacityFloats);
+                                reinterpret_cast<float*>(keys.data()),
+                                keys.size() * floatsPerValue);
+        addTimeSamples(sampler.interpolation, times, keys, values);
 
         // Safe to access array elements since we validated count > 0
-        minTime = std::min(minTime, values.times[offset]);
-        maxTime = std::max(maxTime, values.times[offset + count - 1]);
+        minTime = std::min(minTime, times.front());
+        maxTime = std::max(maxTime, times.back());
         return true;
     }
     return false;
@@ -4212,7 +4255,7 @@ importSkeletonAnimations(ImportGltfContext& ctx)
                                             ? n.animations[animationTrackIndex]
                                             : emptyNodeAnimation;
 
-                if (na.rotations.values.size() > 1) {
+                if (!na.rotations.values.empty()) {
                     interpolateData<PXR_NS::GfQuatf>(definitiveTimes,
                                                      na.rotations.times,
                                                      na.rotations.values,
@@ -4225,7 +4268,7 @@ importSkeletonAnimations(ImportGltfContext& ctx)
                         : PXR_NS::GfQuatf(0);
                     definitiveRotations[skelAnimIdx].assign(definitiveTimes.size(), restRotation);
                 }
-                if (na.translations.values.size() > 1) {
+                if (!na.translations.values.empty()) {
                     interpolateData<PXR_NS::GfVec3f>(definitiveTimes,
                                                      na.translations.times,
                                                      na.translations.values,
@@ -4239,7 +4282,7 @@ importSkeletonAnimations(ImportGltfContext& ctx)
                     definitiveTranslations[skelAnimIdx].assign(definitiveTimes.size(),
                                                                restTranslation);
                 }
-                if (na.scales.values.size() > 1) {
+                if (!na.scales.values.empty()) {
                     interpolateData<PXR_NS::GfVec3f>(definitiveTimes,
                                                      na.scales.times,
                                                      na.scales.values,

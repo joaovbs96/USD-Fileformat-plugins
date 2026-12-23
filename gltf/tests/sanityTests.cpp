@@ -25,6 +25,7 @@ governing permissions and limitations under the License.
 #include <pxr/base/gf/range3f.h>
 #include <pxr/base/gf/vec3d.h>
 #include <pxr/base/gf/vec3f.h>
+#include <pxr/base/gf/vec4d.h>
 #include <pxr/base/tf/pathUtils.h>
 #include <pxr/usd/ar/asset.h>
 #include <pxr/usd/ar/packageUtils.h>
@@ -6056,4 +6057,257 @@ TEST(GlTFSanityTests, MissingTextureKeepsFactor)
     EXPECT_NEAR(baseColor[0], 0.2f, 1e-5f);
     EXPECT_NEAR(baseColor[1], 0.4f, 1e-5f);
     EXPECT_NEAR(baseColor[2], 0.6f, 1e-5f);
+}
+
+// The sampler of an animation channel. The values are x, y, z or x, y, z, w; for CUBICSPLINE, the
+// in-tangent, the value and the out-tangent of each time.
+struct GltfSampler
+{
+    int node;
+    std::string path;
+    std::vector<float> times;
+    std::vector<GfVec4d> values;
+    std::string interpolation = "LINEAR";
+};
+
+// The value of a channel at a time, by the rules of glTF
+static GfVec4d
+getGltfAnimatedValue(const GltfSampler& sampler, double time)
+{
+    const std::vector<float>& times = sampler.times;
+    const std::vector<GfVec4d>& values = sampler.values;
+    const bool isSpline = sampler.interpolation == "CUBICSPLINE";
+    if (time <= times.front()) {
+        return isSpline ? values[1] : values.front();
+    }
+    if (time >= times.back()) {
+        return isSpline ? values[values.size() - 2] : values.back();
+    }
+    size_t k = 0;
+    while (time >= times[k + 1]) {
+        k++;
+    }
+    const double duration = times[k + 1] - times[k];
+    const double t = (time - times[k]) / duration;
+    if (sampler.interpolation == "STEP") {
+        return values[k];
+    }
+    if (isSpline) {
+        const GfVec4d v = values[3 * k + 1] * (2 * t * t * t - 3 * t * t + 1) +
+                          values[3 * k + 2] * duration * (t * t * t - 2 * t * t + t) +
+                          values[3 * k + 4] * (3 * t * t - 2 * t * t * t) +
+                          values[3 * k + 3] * duration * (t * t * t - t * t);
+        return sampler.path == "rotation" ? v.GetNormalized() : v;
+    }
+    const GfVec4d v0 = values[k];
+    const GfVec4d v1 = values[k + 1];
+    if (sampler.path == "rotation") {
+        const double d = GfDot(v0, v1);
+        const double a = std::acos(std::min(std::abs(d), 1.0));
+        return v0 * (std::sin(a * (1 - t)) / std::sin(a)) +
+               v1 * (std::copysign(std::sin(a * t), d) / std::sin(a));
+    }
+    return v0 * (1 - t) + v1 * t;
+}
+
+// Imports a skin with two joints, nodes 1 and 2, with the given animation, and expects the local
+// transforms that the rules of glTF give, both for the joints and for the prims of their nodes.
+static void
+testAnimatedTransforms(const std::vector<GltfSampler>& samplers)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    nlohmann::json gltf = nlohmann::json::parse(R"({
+        "asset": { "version": "2.0" },
+        "scenes": [ { "nodes": [ 0 ] } ],
+        "scene": 0,
+        "nodes": [ { "name": "root", "children": [ 1, 3 ] },
+                   { "name": "jointA", "children": [ 2 ], "translation": [ 1, 0, 0 ] },
+                   { "name": "jointB", "translation": [ 0, 1, 0 ], "rotation": [ 0, 0.6, 0, 0.8 ] },
+                   { "name": "skinned", "mesh": 0, "skin": 0 } ],
+        "skins": [ { "joints": [ 1, 2 ] } ],
+        "meshes": [ { "primitives": [
+            { "attributes": { "POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2 } } ] } ],
+        "animations": [ { "samplers": [], "channels": [] } ],
+        "bufferViews": [],
+        "accessors": []
+    })");
+    std::vector<float> data;
+    auto addAccessor = [&](const std::vector<float>& values, const char* type, int size) {
+        const size_t index = gltf["accessors"].size();
+        gltf["bufferViews"].push_back({ { "buffer", 0 },
+                                        { "byteOffset", data.size() * sizeof(float) },
+                                        { "byteLength", values.size() * sizeof(float) } });
+        gltf["accessors"].push_back({ { "bufferView", index },
+                                      { "componentType", 5126 },
+                                      { "count", values.size() / size },
+                                      { "type", type } });
+        data.insert(data.end(), values.begin(), values.end());
+        return index;
+    };
+    addAccessor({ 0, 0, 0, 1, 0, 0, 0, 1, 0 }, "VEC3", 3);
+    // All vertices follow the first joint: their indices are 0, also as unsigned bytes
+    addAccessor({ 0, 0, 0 }, "SCALAR", 1);
+    gltf["accessors"][1]["componentType"] = 5121;
+    gltf["accessors"][1]["type"] = "VEC4";
+    addAccessor({ 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0 }, "VEC4", 4);
+    std::set<double> times = { -1, 5 };
+    for (const GltfSampler& sampler : samplers) {
+        const bool isRotation = sampler.path == "rotation";
+        std::vector<float> values;
+        for (const GfVec4d& value : sampler.values) {
+            values.insert(values.end(), value.data(), value.data() + (isRotation ? 4 : 3));
+        }
+        nlohmann::json& animation = gltf["animations"][0];
+        animation["channels"].push_back(
+          { { "sampler", animation["samplers"].size() },
+            { "target", { { "node", sampler.node }, { "path", sampler.path } } } });
+        const size_t input = addAccessor(sampler.times, "SCALAR", 1);
+        const size_t output = addAccessor(values, isRotation ? "VEC4" : "VEC3", isRotation ? 4 : 3);
+        animation["samplers"].push_back(
+          { { "input", input }, { "output", output }, { "interpolation", sampler.interpolation } });
+        for (size_t k = 0; k < sampler.times.size(); k++) {
+            times.insert(sampler.times[k]);
+            if (k > 0) {
+                times.insert(sampler.times[k - 1] * 0.7 + sampler.times[k] * 0.3);
+            }
+        }
+    }
+    gltf["buffers"] = { { { "uri", "animation.bin" },
+                          { "byteLength", data.size() * sizeof(float) } } };
+    writeFile(tmp.path / "animation.bin",
+              std::string(reinterpret_cast<const char*>(data.data()), data.size() * sizeof(float)));
+    writeFile(tmp.path / "animation.gltf", gltf.dump());
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "animation.gltf").string());
+    ASSERT_TRUE(stage);
+
+    UsdGeomXformable prims[2];
+    UsdSkelSkeletonQuery skelQuery;
+    UsdSkelCache cache;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        if (prim.GetName() == "jointA" || prim.GetName() == "jointB") {
+            prims[prim.GetName() == "jointB"] = UsdGeomXformable(prim);
+        } else if (UsdSkelRoot skelRoot{ prim }) {
+            cache.Populate(skelRoot, UsdPrimDefaultPredicate);
+        } else if (UsdSkelSkeleton skeleton{ prim }) {
+            skelQuery = cache.GetSkelQuery(skeleton);
+        }
+    }
+    ASSERT_TRUE(prims[0] && prims[1] && skelQuery);
+
+    // The scales of a UsdSkelAnimation are half floats
+    const double tolerance = 1e-3;
+    for (double time : times) {
+        VtMatrix4dArray joints;
+        ASSERT_TRUE(skelQuery.ComputeJointLocalTransforms(&joints, time));
+        ASSERT_EQ(joints.size(), 2u);
+        for (int i = 0; i < 2; i++) {
+            const nlohmann::json& node = gltf["nodes"][i + 1];
+            GfVec3d translation, scale(1);
+            GfQuatd rotation(1);
+            for (int j = 0; j < 3; j++) {
+                translation[j] = node["translation"][j];
+            }
+            if (node.contains("rotation")) {
+                const nlohmann::json& r = node["rotation"];
+                rotation = GfQuatd(r[3], r[0], r[1], r[2]);
+            }
+            for (const GltfSampler& sampler : samplers) {
+                if (sampler.node == i + 1) {
+                    const GfVec4d v = getGltfAnimatedValue(sampler, time);
+                    const GfVec3d xyz(v[0], v[1], v[2]);
+                    if (sampler.path == "translation") {
+                        translation = xyz;
+                    } else if (sampler.path == "scale") {
+                        scale = xyz;
+                    } else {
+                        rotation = GfQuatd(v[3], xyz);
+                    }
+                }
+            }
+            const GfMatrix4d expected =
+              GfMatrix4d().SetScale(scale) * GfMatrix4d(GfRotation(rotation), translation);
+            GfMatrix4d local;
+            bool resetsXformStack;
+            ASSERT_TRUE(prims[i].GetLocalTransformation(&local, &resetsXformStack, time));
+            EXPECT_TRUE(GfIsClose(local, expected, tolerance))
+              << "node " << i + 1 << " at " << time << ": " << local << ", expected " << expected;
+            EXPECT_TRUE(GfIsClose(joints[i], expected, tolerance))
+              << "joint " << i << " at " << time << ": " << joints[i] << ", expected " << expected;
+        }
+    }
+}
+
+// Two joints with different key times: each is also interpolated at the key times of the other. One
+// key has the opposite sign, which is the same rotation.
+TEST(GlTFSanityTests, JointsWithDifferentKeyTimes)
+{
+    testAnimatedTransforms(
+      { { 1,
+          "rotation",
+          { 0, 1, 2 },
+          { { 0, 0, 0, 1 }, { -0.96, 0, 0, -0.28 }, { 0, 0, 0.6, 0.8 } } },
+        { 1, "translation", { 0, 1.5 }, { { 0, 0, 0, 0 }, { 0, 3, 0, 0 } } },
+        { 2,
+          "rotation",
+          { 0, 0.4, 1.3, 2 },
+          { { 0, 0.6, 0, 0.8 }, { 0, 0, 0, 1 }, { 0, 0.8, 0, 0.6 }, { 0, 0, 0, -1 } } },
+        { 2, "scale", { 0.4, 2 }, { { 1, 1, 1, 0 }, { 2, 1, 4, 0 } } } });
+}
+
+// A channel with one key is constant
+TEST(GlTFSanityTests, JointAnimationWithOneKey)
+{
+    testAnimatedTransforms({ { 1, "rotation", { 1 }, { { 0, 0, 0.6, 0.8 } } },
+                             { 1, "translation", { 1 }, { { 0, 0, 3, 0 } } },
+                             { 1, "scale", { 1 }, { { 2, 2, 2, 0 } } },
+                             { 2, "rotation", { 0, 2 }, { { 0, 0, 0, 1 }, { 0, 0.8, 0, 0.6 } } } });
+}
+
+// STEP holds a value until the next key
+TEST(GlTFSanityTests, StepAnimation)
+{
+    testAnimatedTransforms(
+      { { 1,
+          "rotation",
+          { 0, 1, 2 },
+          { { 0, 0, 0, 1 }, { 0, 0, 0.8, 0.6 }, { 0.6, 0, 0, 0.8 } },
+          "STEP" },
+        { 1, "translation", { 0.5, 1 }, { { 0, 0, 0, 0 }, { 0, 3, 0, 0 } }, "STEP" },
+        { 2, "scale", { 0, 1.5 }, { { 1, 1, 1, 0 }, { 2, 1, 4, 0 } }, "STEP" },
+        { 2, "rotation", { 0, 0.7, 2 }, { { 0, 0, 0, 1 }, { 0, 0.8, 0, 0.6 }, { 0, 0, 0, 1 } } } });
+}
+
+// CUBICSPLINE becomes samples of the curve, with normalized rotations
+TEST(GlTFSanityTests, CubicSplineAnimation)
+{
+    testAnimatedTransforms(
+      { { 1,
+          "rotation",
+          { 0, 1, 1.5 },
+          { { 0, 0, 0, 0 },
+            { 0, 0, 0, 1 },
+            { 1, 0, 0, 0 },
+            { 0, 1, 0, 0 },
+            { 0, 0, 0.8, 0.6 },
+            { 0, 0, -1, 0.5 },
+            { 0, 0, 0, 0 },
+            { 0.6, 0, 0, 0.8 },
+            { 0, 0, 0, 0 } },
+          "CUBICSPLINE" },
+        { 1,
+          "translation",
+          { 0, 2 },
+          { { 0, 0, 0, 0 },
+            { 0, 0, 0, 0 },
+            { 0, 4, 0, 0 },
+            { 1, 0, 0, 0 },
+            { 0, 3, 0, 0 },
+            { 0, 0, 0, 0 } },
+          "CUBICSPLINE" },
+        { 2, "scale", { 0.5 }, { { 5, 5, 5, 0 }, { 1, 2, 3, 0 }, { 7, 7, 7, 0 } }, "CUBICSPLINE" },
+        { 2,
+          "translation",
+          { 0, 0.7, 2 },
+          { { 0, 0, 0, 0 }, { 0, 0.8, 0, 0 }, { 0, 0, 0, 0 } } } });
 }
