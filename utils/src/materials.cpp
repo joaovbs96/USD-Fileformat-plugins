@@ -112,6 +112,26 @@ applyTextureScale(Image& image, const Input& input, bool decodeSrgb)
     }
 }
 
+// The channel that a scalar input reads from its image. A whole color stands for the first one.
+int
+scalarChannel(const Input& input)
+{
+    const TfToken& channel = input.channel;
+    return channel.IsEmpty() || channel == AdobeTokens->rgb ? 0 : token2Channel(channel);
+}
+
+// Reads the channel of a scalar input as an image of one channel.
+bool
+readScalarImage(const ImageAsset& asset, const Input& input, Image& image)
+{
+    const int channel = scalarChannel(input);
+    if (channel == 0) {
+        return image.read(asset, 1);
+    }
+    Image source;
+    return source.read(asset, 4) && imageExtractChannel(source, channel, 1.0f, 0.0f, image);
+}
+
 // Resamples the image of a texture input to width x height, in place, so that it can be combined
 // pixel by pixel with textures of that size. The input's wrap modes apply at the image edges.
 // Returns false, leaving the image unchanged, on failure.
@@ -1690,6 +1710,7 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
                                               shininessValue,
                                               glosinessIn.scale,
                                               shininessFactor,
+                                              scalarChannel(glosinessIn),
                                               decodeSpecular));
         std::string diffuseKey = key + "-diff.png";
         std::string metallicKey = key + "-met.png";
@@ -1725,7 +1746,8 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
                 if (specularIn.image != -1)
                     GUARD(specular.read(mImagesSrc[specularIn.image], 3), "Invalid specular image");
                 if (glosinessIn.image != -1)
-                    GUARD(shininess.read(mImagesSrc[glosinessIn.image], 1), "Invalid gloss image");
+                    GUARD(readScalarImage(mImagesSrc[glosinessIn.image], glosinessIn, shininess),
+                          "Invalid gloss image");
                 applyTextureScale(specular, specularIn, decodeSpecular);
                 applyTextureScale(shininess, glosinessIn, false);
 
@@ -1921,6 +1943,9 @@ InputTranslator::translateNormals(const Input& bumpIn,
         if (bumpScale != 3.0f) {
             key += TfStringPrintf("-s%.9g", bumpScale);
         }
+        if (const int channel = scalarChannel(bumpIn); channel != 0) {
+            key += "-c" + std::to_string(channel);
+        }
         key += ".png";
         if (const auto& it = mCache.find(key); it != mCache.end()) {
             normalTexture = it->second;
@@ -1929,7 +1954,7 @@ InputTranslator::translateNormals(const Input& bumpIn,
             if (mExportImages) {
                 const ImageAsset& bumpAsset = mImagesSrc[bumpIn.image];
                 Image bump;
-                GUARD(bump.read(bumpAsset, 1), "Invalid bump image");
+                GUARD(readScalarImage(bumpAsset, bumpIn, bump), "Invalid bump image");
                 GUARD(bumpToNormal(bump, normal, bumpScale), "Bump image is too large");
             }
             normalTexture = mImagesDst.size();
