@@ -63,7 +63,7 @@ set_property(TARGET usdFbx APPEND PROPERTY RESOURCE_FILES "${CMAKE_CURRENT_BINAR
 if(USDFBX_ENABLE_INSTALL)
     set_property(TARGET usdFbx
         APPEND PROPERTY
-            INSTALL_RPATH "${plugin_install_rpath_root}/." "${plugin_install_rpath_lib}"
+            INSTALL_RPATH "${plugin_install_rpath}"
     )
     install(
         TARGETS  usdFbx

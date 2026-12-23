@@ -112,7 +112,7 @@ set_property(TARGET usdGltf APPEND PROPERTY RESOURCE_FILES "${CMAKE_CURRENT_BINA
 if(USDGLTF_ENABLE_INSTALL)
     set_property(TARGET usdGltf
         APPEND PROPERTY
-            INSTALL_RPATH "${plugin_install_rpath_root}/." "${plugin_install_rpath_lib}"
+            INSTALL_RPATH "${plugin_install_rpath}"
     )
     install(
         TARGETS  usdGltf
