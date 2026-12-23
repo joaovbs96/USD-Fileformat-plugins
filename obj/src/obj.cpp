@@ -682,9 +682,10 @@ readObjIntermediate(ObjIntermediate& inter)
                 setErrorOnIntermediate(inter, p);
                 return;
             }
-            std::string temp;
-            nextFilename(p, end, temp);
-            inter.mtllibs.push_back(temp);
+            while (!skipWhitespace(p, end)) { // Several files may be listed
+                inter.mtllibs.push_back(std::string());
+                nextFilename(p, end, inter.mtllibs.back());
+            }
             addEntry(inter, EntryTypeMtllib);
         } else if (c0 == 'a' && c1 == 'd') {
             if (!checkWord(p, end, "adobe_mdllib")) {
