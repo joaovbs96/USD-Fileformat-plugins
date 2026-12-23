@@ -3721,6 +3721,30 @@ TEST(GlTFSecurityTests, EncodedTextureNameInDirectoryWithSpaceLoads)
       << "texture with an encoded name was not loaded";
 }
 
+// The case of a texture's file extension does not matter.
+TEST(GlTFSanityTests, UpperCaseTextureExtensionLoads)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const std::string texBytes(128, 'T');
+    writeFile(tmp.path / "Wood.PNG", texBytes);
+    writeFile(tmp.path / "Bark.JPG", texBytes);
+
+    const std::string gltf = R"({
+        "asset": { "version": "2.0" },
+        "images":    [ { "uri": "Wood.PNG" }, { "uri": "Bark.JPG" } ],
+        "textures":  [ { "source": 0 }, { "source": 1 } ],
+        "materials": [ { "pbrMetallicRoughness": { "baseColorTexture": { "index": 0 } } },
+                       { "pbrMetallicRoughness": { "baseColorTexture": { "index": 1 } } } ]
+    })";
+    const std::filesystem::path gltfPath = tmp.path / "good.gltf";
+    writeFile(gltfPath, gltf);
+
+    UsdStageRefPtr stage = openAssetStage(gltfPath.string());
+    ASSERT_TRUE(stage);
+    EXPECT_EQ(totalServedTextureBytes(stage), 2 * texBytes.size());
+}
+
 // Regression: a data:-embedded image must still load (no external file involved).
 TEST(GlTFSecurityTests, DataUriImageStillLoads)
 {
