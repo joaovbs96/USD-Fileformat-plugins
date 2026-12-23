@@ -11,6 +11,7 @@ governing permissions and limitations under the License.
 */
 #include <fileformatutils/assetresolver.h>
 #include <fileformatutils/debugCodes.h>
+#include <pxr/base/work/withScopedParallelism.h>
 #include <pxr/usd/ar/asset.h>
 
 #include <algorithm>
@@ -127,7 +128,11 @@ AssetCacheSingleton::acquireAsset(
                      ss.str().c_str(),
                      resolvedPackagePath.c_str());
         std::vector<adobe::usd::ImageAsset> images;
-        readCache(resolvedPackagePath, images); // to be defined in each plugin
+        // While this thread waits for the reader's tasks it must not take others: one that needs
+        // this cache would deadlock. The GIL is kept, since others may wait for the lock with it.
+        WorkWithScopedParallelism(
+          [&] { readCache(resolvedPackagePath, images); }, // to be defined in each plugin
+          /*dropPythonGIL=*/false);
 
         populateCache(resolvedPackagePath, std::move(images));
         assetMap = &mAssetCache[resolvedPackagePath];
