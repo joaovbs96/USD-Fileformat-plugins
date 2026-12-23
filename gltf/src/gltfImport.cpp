@@ -4213,7 +4213,7 @@ importSkeletonAnimations(ImportGltfContext& ctx)
                                             ? n.animations[animationTrackIndex]
                                             : emptyNodeAnimation;
 
-                if (na.rotations.values.size() > 1) {
+                if (!na.rotations.values.empty()) {
                     interpolateData<PXR_NS::GfQuatf>(definitiveTimes,
                                                      na.rotations.times,
                                                      na.rotations.values,
@@ -4226,7 +4226,7 @@ importSkeletonAnimations(ImportGltfContext& ctx)
                         : PXR_NS::GfQuatf(0);
                     definitiveRotations[skelAnimIdx].assign(definitiveTimes.size(), restRotation);
                 }
-                if (na.translations.values.size() > 1) {
+                if (!na.translations.values.empty()) {
                     interpolateData<PXR_NS::GfVec3f>(definitiveTimes,
                                                      na.translations.times,
                                                      na.translations.values,
@@ -4240,7 +4240,7 @@ importSkeletonAnimations(ImportGltfContext& ctx)
                     definitiveTranslations[skelAnimIdx].assign(definitiveTimes.size(),
                                                                restTranslation);
                 }
-                if (na.scales.values.size() > 1) {
+                if (!na.scales.values.empty()) {
                     interpolateData<PXR_NS::GfVec3f>(definitiveTimes,
                                                      na.scales.times,
                                                      na.scales.values,
