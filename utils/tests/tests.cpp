@@ -3264,6 +3264,41 @@ TEST(InputTranslatorTests, BumpToNormalKeepsFlatNormal)
     EXPECT_NEAR(normal.pixels[2], 1.0f, 1e-4f);
 }
 
+// Shininess and bump maps are read from the channel that the input names.
+TEST(InputTranslatorTests, BakedMapsReadTheChannelOfTheInput)
+{
+    // Red is flat, while green and alpha step from one column to the next
+    Image image;
+    ASSERT_TRUE(image.allocate(4, 1, 4));
+    for (int i = 0; i < 4; i++) {
+        const float step = i < 2 ? 0.0f : 1.0f;
+        image.pixels[4 * i] = 1.0f;
+        image.pixels[4 * i + 1] = step;
+        image.pixels[4 * i + 2] = 0.0f;
+        image.pixels[4 * i + 3] = step;
+    }
+    std::vector<ImageAsset> images = { makeSourceImage(image, "map.png") };
+    InputTranslator translator(/*exportImages=*/true, images, "test");
+
+    for (const auto& [channel, steps] : { std::pair(AdobeTokens->r, false),
+                                          std::pair(AdobeTokens->g, true),
+                                          std::pair(AdobeTokens->a, true) }) {
+        SCOPED_TRACE(channel);
+        Input map;
+        map.image = 0;
+        map.channel = channel;
+        Input diffuse, metallic, roughness, normal;
+        ASSERT_TRUE(
+          translator.translatePhong2PBR(Input(), Input(), map, diffuse, metallic, roughness));
+        ASSERT_TRUE(translator.translateNormals(map, Input(), normal));
+        Image bakedRoughness, bakedNormal;
+        ASSERT_TRUE(bakedRoughness.read(translator.getImages()[roughness.image]));
+        ASSERT_TRUE(bakedNormal.read(translator.getImages()[normal.image]));
+        EXPECT_EQ(std::abs(bakedRoughness.pixels[0] - bakedRoughness.pixels[2]) > 0.1f, steps);
+        EXPECT_EQ(std::abs(bakedNormal.pixels[3] - 0.5f) > 0.1f, steps);
+    }
+}
+
 // The maps baked from Phong and bump maps are placed by the UV transform of their sources.
 TEST(InputTranslatorTests, BakedMapsKeepTheUvTransform)
 {
