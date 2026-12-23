@@ -605,7 +605,7 @@ importImage(ImportGltfContext& ctx,
     }
 
     const std::string uriStem = TfStringGetBeforeSuffix(TfGetBaseName(image.uri));
-    const std::string uriExtension = TfGetExtension(image.uri);
+    const std::string uriExtension = TfStringToLower(TfGetExtension(image.uri));
     // Add uri to list of filenames exported as metadata
     if (!image.uri.empty()) {
         ctx.filenames.push_back(image.uri);
