@@ -136,34 +136,41 @@ TEST(OBJSanityTests, LoadMaterialLibraryFromDirectoryWithSpace)
     EXPECT_EQ(materialCount, 1u) << "material from the material library was not imported";
 }
 
-// One mtllib line may list several material libraries. A file name may contain spaces.
+// One mtllib line may list several material libraries. A file name may contain spaces. A material
+// that two of them define is the one of the first.
 TEST(OBJSanityTests, MtllibListsSeveralFiles)
 {
     using namespace adobe::usd;
     ScopedTempDir tmp;
     ASSERT_FALSE(tmp.path.empty());
-    writeFile(tmp.path / "first.mtl", "newmtl red\nPr 0.25\n");
-    writeFile(tmp.path / "the second.mtl", "newmtl blue\nPr 0.75\n");
+    writeFile(tmp.path / "first.mtl", "newmtl red\nPr 0.25\nnewmtl both\nPr 0.5\n");
+    writeFile(tmp.path / "the second.mtl", "newmtl both\nPm 1\nnewmtl blue\nPr 0.75\n");
     writeFile(tmp.path / "two.obj",
               "mtllib first.mtl the second.mtl\n"
               "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
               "usemtl red\nf 1 2 3\n"
-              "usemtl blue\nf 3 2 1\n");
+              "usemtl blue\nf 3 2 1\n"
+              "usemtl both\nf 2 3 1\n");
     UsdStageRefPtr stage = openAssetStage((tmp.path / "two.obj").string());
     ASSERT_TRUE(stage);
 
     UsdData imported;
     ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
     std::map<std::string, float> roughness;
+    std::map<std::string, float> metallic;
     for (const OpenPbrMaterial& m : imported.openPbrMaterials) {
         roughness[m.name] = m.specular_roughness.value.GetWithDefault<float>(-1.0f);
+        metallic[m.name] = m.base_metalness.value.GetWithDefault<float>(0.0f);
     }
     for (const Material& m : imported.materials) {
         roughness[m.name] = m.roughness.value.GetWithDefault<float>(-1.0f);
+        metallic[m.name] = m.metallic.value.GetWithDefault<float>(0.0f);
     }
-    ASSERT_EQ(roughness.size(), 2u);
+    ASSERT_EQ(roughness.size(), 3u);
     EXPECT_FLOAT_EQ(roughness["red"], 0.25f);
     EXPECT_FLOAT_EQ(roughness["blue"], 0.75f);
+    EXPECT_FLOAT_EQ(roughness["both"], 0.5f);
+    EXPECT_FLOAT_EQ(metallic["both"], 0.0f);
 }
 
 // The maps of a material library in another folder are looked for beside it, then beside the OBJ.
