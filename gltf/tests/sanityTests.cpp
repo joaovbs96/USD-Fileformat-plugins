@@ -4286,8 +4286,8 @@ getGltfGlobalTransform(const nlohmann::json& nodes,
 
 // Imports a glTF file with the given nodes and skins, and expects the skinned points that the rules
 // of glTF give. Mesh 0 is a triangle whose vertices follow the first joint of a skin, the second
-// joint, and both. Accessor 3 has the inverse bind matrices for two joints. The animation turns
-// `animatedNode`, unless that is -1.
+// joint, and both. Accessor 3 has the inverse bind matrices for two joints, accessor 6 one more.
+// The animation turns `animatedNode`, unless that is -1.
 static void
 testSkinnedPoints(const std::string& nodesJson, const std::string& skinsJson, int animatedNode)
 {
@@ -4300,7 +4300,8 @@ testSkinnedPoints(const std::string& nodesJson, const std::string& skinsJson, in
     const double weights[][2] = { { 1, 0 }, { 0, 1 }, { 0.25, 0.75 } };
     const GfMatrix4d inverseBinds[] = {
         GfMatrix4d(GfRotation(GfVec3d(0, 0, 1), 90), GfVec3d(0, -1, 0)),
-        GfMatrix4d(GfRotation(GfVec3d(1, 0, 0), 30), GfVec3d(0, -2, 1))
+        GfMatrix4d(GfRotation(GfVec3d(1, 0, 0), 30), GfVec3d(0, -2, 1)),
+        GfMatrix4d(1)
     };
     const GfQuatd turns[] = { GfRotation(GfVec3d(1, 0, 0), 20).GetQuat(),
                               GfRotation(GfVec3d(0, 1, 0), 80).GetQuat() };
@@ -4336,13 +4337,13 @@ testSkinnedPoints(const std::string& nodesJson, const std::string& skinsJson, in
     }
     writeFile(tmp.path / "skin.gltf", R"({
         "asset": { "version": "2.0" },
-        "buffers": [ { "uri": "skin.bin", "byteLength": 300 } ],
+        "buffers": [ { "uri": "skin.bin", "byteLength": 364 } ],
         "bufferViews": [ { "buffer": 0, "byteLength": 36 },
                          { "buffer": 0, "byteOffset": 36, "byteLength": 48, "byteStride": 16 },
                          { "buffer": 0, "byteOffset": 84, "byteLength": 48 },
-                         { "buffer": 0, "byteOffset": 132, "byteLength": 128 },
-                         { "buffer": 0, "byteOffset": 260, "byteLength": 8 },
-                         { "buffer": 0, "byteOffset": 268, "byteLength": 32 } ],
+                         { "buffer": 0, "byteOffset": 132, "byteLength": 192 },
+                         { "buffer": 0, "byteOffset": 324, "byteLength": 8 },
+                         { "buffer": 0, "byteOffset": 332, "byteLength": 32 } ],
         "accessors": [
             { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
               "min": [ 0, 0, 0 ], "max": [ 1, 2, 3 ] },
@@ -4351,7 +4352,8 @@ testSkinnedPoints(const std::string& nodesJson, const std::string& skinsJson, in
             { "bufferView": 3, "componentType": 5126, "count": 2, "type": "MAT4" },
             { "bufferView": 4, "componentType": 5126, "count": 2, "type": "SCALAR",
               "min": [ 0 ], "max": [ 1 ] },
-            { "bufferView": 5, "componentType": 5126, "count": 2, "type": "VEC4" }
+            { "bufferView": 5, "componentType": 5126, "count": 2, "type": "VEC4" },
+            { "bufferView": 3, "componentType": 5126, "count": 3, "type": "MAT4" }
         ],
         "meshes": [ { "primitives": [
             { "attributes": { "POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2 } } ] } ],
@@ -4502,6 +4504,18 @@ TEST(GlTFSanityTests, SkinWithoutInverseBindMatrices)
         { "rotation": [ 0, 0, 0.8, 0.6 ], "translation": [ 0, 1, 0 ] },
         { "mesh": 0, "skin": 0 } ])",
                       R"([ { "joints": [ 1, 2 ] } ])",
+                      -1);
+}
+
+// A skin can have more inverse bind matrices than joints
+TEST(GlTFSanityTests, SkinWithMoreInverseBindMatricesThanJoints)
+{
+    testSkinnedPoints(R"([
+        { "children": [ 1, 3 ] },
+        { "children": [ 2 ], "translation": [ 1, 0, 0 ] },
+        { "translation": [ 0, 1, 0 ] },
+        { "mesh": 0, "skin": 0 } ])",
+                      R"([ { "joints": [ 1, 2 ], "inverseBindMatrices": 6 } ])",
                       -1);
 }
 

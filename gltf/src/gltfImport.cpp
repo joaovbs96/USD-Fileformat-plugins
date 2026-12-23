@@ -3761,9 +3761,9 @@ importSkeletons(ImportGltfContext& ctx)
                 continue;
             }
 
-            // Validate accessor count matches joints count
-            if (ibmAccessor.count != skin.joints.size()) {
-                TF_WARN("Inverse bind matrices accessor %d count %zu does not match joints count "
+            // Validate that each joint has a matrix, there can be more
+            if (ibmAccessor.count < skin.joints.size()) {
+                TF_WARN("Inverse bind matrices accessor %d count %zu is less than joints count "
                         "%zu for skin '%s'",
                         skin.inverseBindMatrices,
                         ibmAccessor.count,
