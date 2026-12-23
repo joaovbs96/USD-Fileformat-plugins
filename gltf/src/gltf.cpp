@@ -837,8 +837,9 @@ accessorDataFitsBufferView(const tinygltf::Model& model, int accessorIndex)
     }
     const size_t elementStride = static_cast<size_t>(byteStride);
     // accessor.count is attacker-controlled; compare in division form so count * stride cannot
-    // wrap size_t and falsely pass.
-    if (accessor.count > bufferView.byteLength / elementStride) {
+    // wrap size_t and falsely pass. The last element needs no padding up to the stride, so one
+    // element more than the full strides may fit; the size check below is exact.
+    if (accessor.count > bufferView.byteLength / elementStride + 1) {
         return false;
     }
     const size_t accessorTotalSize =
