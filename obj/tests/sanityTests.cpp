@@ -1216,6 +1216,43 @@ TEST(OBJSanityTests, MtlClampSetsWrapModes)
     }
 }
 
+// The -bm option scales the slope of a normal map.
+TEST(OBJSanityTests, MtlNormalMapMultiplier)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeSolidPng(tmp.path / "normal.png", 2, 2, GfVec4f(0.5f, 0.5f, 1.0f, 1.0f));
+    writeFile(tmp.path / "norm.mtl",
+              "newmtl plain\nnorm normal.png\n"
+              "newmtl scaled\nnorm -bm 0.25 normal.png\n");
+    writeFile(tmp.path / "norm.obj",
+              "mtllib norm.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "vt 0 0\nvt 1 0\nvt 0 1\n"
+              "usemtl plain\nf 1/1 2/2 3/3\n"
+              "usemtl scaled\nf 1/1 2/2 3/3\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "norm.obj").string());
+    ASSERT_TRUE(stage);
+
+    int readers = 0;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        UsdShadeShader shader(prim);
+        TfToken id;
+        if (!shader || !shader.GetShaderId(&id) || id != "UsdUVTexture") {
+            continue;
+        }
+        GfVec4f scale(0.0f), bias(0.0f);
+        prim.GetAttribute(TfToken("inputs:scale")).Get(&scale);
+        prim.GetAttribute(TfToken("inputs:bias")).Get(&bias);
+        const bool scaled = prim.GetPath().GetString().find("/scaled/") != std::string::npos;
+        const float slope = scaled ? 0.25f : 1.0f;
+        EXPECT_EQ(scale, GfVec4f(2.0f * slope, 2.0f * slope, 2.0f, 1.0f)) << prim.GetPath();
+        EXPECT_EQ(bias, GfVec4f(-slope, -slope, -1.0f, 0.0f)) << prim.GetPath();
+        readers++;
+    }
+    EXPECT_EQ(readers, 2);
+}
+
 // The disp map becomes the displacement of the material, scaled and offset by -mm.
 TEST(OBJSanityTests, MtlDispIsDisplacement)
 {
