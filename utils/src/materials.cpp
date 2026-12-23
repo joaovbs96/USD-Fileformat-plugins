@@ -341,17 +341,19 @@ bumpToNormal(const Image& bump, Image& normal, float multiplier, bool clampS, bo
         return false;
     const float* bumpSrc = bump.pixels.data();
     float* normalDst = normal.pixels.data();
-    // The neighbor of an edge texel lies across the edge, or is the texel itself if the map clamps
-    auto neighbor = [](int i, int size, bool clamp) {
-        return clamp ? std::clamp(i, 0, size - 1) : (i + size) % size;
+    // The neighbor of an edge texel lies across the edge. A clamped map is flat beyond its edge,
+    // where the edge texel of the normal map is repeated, so that texel is its own neighbor.
+    auto neighbor = [](int i, int step, int size, bool clamp) {
+        const bool edge = i == 0 || i == size - 1;
+        return clamp && edge ? i : (i + step + size) % size;
     };
     for (int i = 0; i < h; i++) {
         for (int j = 0; j < w; j++) {
             // Central differences
-            float left = bumpSrc[i * w + neighbor(j - 1, w, clampS)];
-            float right = bumpSrc[i * w + neighbor(j + 1, w, clampS)];
-            float above = bumpSrc[neighbor(i - 1, h, clampT) * w + j];
-            float below = bumpSrc[neighbor(i + 1, h, clampT) * w + j];
+            float left = bumpSrc[i * w + neighbor(j, -1, w, clampS)];
+            float right = bumpSrc[i * w + neighbor(j, 1, w, clampS)];
+            float above = bumpSrc[neighbor(i, -1, h, clampT) * w + j];
+            float below = bumpSrc[neighbor(i, 1, h, clampT) * w + j];
             GfVec3f n(multiplier * (left - right) / 2, multiplier * (below - above) / 2, 1.0f);
             n.Normalize();
             int idx = 3 * (i * w + j);
