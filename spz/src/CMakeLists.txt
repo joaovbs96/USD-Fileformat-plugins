@@ -58,7 +58,7 @@ set_property(TARGET usdSpz APPEND PROPERTY RESOURCE_FILES "${CMAKE_CURRENT_BINAR
 if(USDSPZ_ENABLE_INSTALL)
     set_property(TARGET usdSpz
         APPEND PROPERTY
-            INSTALL_RPATH "${plugin_install_rpath_root}/." "${plugin_install_rpath_lib}"
+            INSTALL_RPATH "${plugin_install_rpath}"
     )
     install(
         TARGETS usdSpz

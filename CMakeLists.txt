@@ -127,9 +127,11 @@ else()
     set(plugin_install_rpath_root $ORIGIN)
 endif()
 
-# fileformatUtils is installed in the library folder and the plugins in plugin/usd or
-# plugin_sandboxed/usd
-set(plugin_install_rpath_lib "${plugin_install_rpath_root}/../../${CMAKE_INSTALL_LIBDIR}")
+# The plugins are installed to plugin/usd (or plugin_sandboxed/usd), fileformatUtils to the library
+# folder.
+set(plugin_install_rpath
+    "${plugin_install_rpath_root}/."
+    "${plugin_install_rpath_root}/../../${CMAKE_INSTALL_LIBDIR}")
 
 if(PRODUCT_STRING)
     add_definitions(-DPRODUCT_STRING="${PRODUCT_STRING}")
