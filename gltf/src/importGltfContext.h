@@ -29,6 +29,8 @@ struct ImportGltfContext
     std::unordered_map<int, int> parentMap; // maps glTF node index to parent glTF node index
     std::unordered_map<int, std::string>
       skeletonNodeNames; // maps glTF node index to skeleton node name
+    std::vector<std::vector<int>> skeletonNodes; // glTF node index of each skeleton joint, per skin
+    std::vector<std::vector<int>> skeletonJoints; // skeleton joint of each skin joint, per skin
     std::vector<std::vector<int>> meshes;
     std::vector<int> meshUseCount;
 

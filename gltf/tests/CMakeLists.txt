@@ -8,6 +8,7 @@ target_link_libraries(gltfSanityTests
 PRIVATE
     usd
     usdShade
+    usdSkel
     GTest::gtest
     GTest::gtest_main
     fileformatUtilsTest

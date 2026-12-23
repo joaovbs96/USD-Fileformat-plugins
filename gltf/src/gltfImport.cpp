@@ -29,6 +29,7 @@ governing permissions and limitations under the License.
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 
 using namespace PXR_NS;
 
@@ -3619,6 +3620,29 @@ _buildSkeletonNodeNames(ImportGltfContext& ctx,
     return true;
 };
 
+// The transform of a glTF node relative to its parent
+PXR_NS::GfMatrix4d
+getLocalTransform(const tinygltf::Node& node)
+{
+    if (node.matrix.size() >= 16) {
+        PXR_NS::GfMatrix4d matrix;
+        copyMatrix(node.matrix, matrix);
+        return matrix;
+    }
+    PXR_NS::GfVec3d t =
+      node.translation.size() >= 3
+        ? PXR_NS::GfVec3d(node.translation[0], node.translation[1], node.translation[2])
+        : PXR_NS::GfVec3d(0);
+    PXR_NS::GfRotation r =
+      node.rotation.size() >= 4
+        ? PXR_NS::GfQuatd(node.rotation[3], node.rotation[0], node.rotation[1], node.rotation[2])
+        : PXR_NS::GfQuatd(0);
+    PXR_NS::GfVec3d s = node.scale.size() >= 3
+                          ? PXR_NS::GfVec3d(node.scale[0], node.scale[1], node.scale[2])
+                          : PXR_NS::GfVec3d(1);
+    return PXR_NS::GfMatrix4d().SetScale(s) * PXR_NS::GfMatrix4d(r, t);
+}
+
 // Import skeletons from gltf.
 // Generate UsdSkel API node names.
 // Then traverse all glTF skins and assembles skeleton data in the Usdata cache.
@@ -3647,18 +3671,21 @@ importSkeletons(ImportGltfContext& ctx)
     for (size_t skinIndex = 0; skinIndex < ctx.gltf->skins.size(); skinIndex++) {
         const tinygltf::Skin& skin = ctx.gltf->skins[skinIndex];
 
+        const std::vector<int>& skeletonNodes = ctx.skeletonNodes[skinIndex];
+
         Skeleton& skeleton = ctx.usd->skeletons[skinIndex];
 
         // Populate the skeleton with the data from the skin
+        const PXR_NS::GfMatrix4d identity(1);
         skeleton.displayName = skin.name;
-        skeleton.joints = PXR_NS::VtTokenArray(skin.joints.size());
-        skeleton.jointNames = PXR_NS::VtTokenArray(skin.joints.size());
-        skeleton.restTransforms = PXR_NS::VtMatrix4dArray(skin.joints.size());
-        skeleton.bindTransforms = PXR_NS::VtMatrix4dArray(skin.joints.size());
+        skeleton.joints = PXR_NS::VtTokenArray(skeletonNodes.size());
+        skeleton.jointNames = PXR_NS::VtTokenArray(skeletonNodes.size());
+        skeleton.restTransforms = PXR_NS::VtMatrix4dArray(skeletonNodes.size(), identity);
+        skeleton.bindTransforms = PXR_NS::VtMatrix4dArray(skeletonNodes.size(), identity);
 
         // Populate the skeleton with the data from the skin's joints
-        for (size_t jointIdx = 0; jointIdx < skin.joints.size(); jointIdx++) {
-            int nodeIndex = skin.joints[jointIdx];
+        for (size_t jointIdx = 0; jointIdx < skeletonNodes.size(); jointIdx++) {
+            int nodeIndex = skeletonNodes[jointIdx];
 
             // Validate node index BEFORE using it to prevent out-of-bounds access
             if (nodeIndex < 0 || nodeIndex >= static_cast<int>(ctx.gltf->nodes.size())) {
@@ -3697,17 +3724,6 @@ importSkeletons(ImportGltfContext& ctx)
             // Recall all glTF nodes are going to be imported as USD nodes
             // but we still mark this node as a skeleton joint in the cache.
 
-            PXR_NS::GfVec3d t =
-              node.translation.size()
-                ? PXR_NS::GfVec3d(node.translation[0], node.translation[1], node.translation[2])
-                : PXR_NS::GfVec3d(0);
-            PXR_NS::GfRotation r =
-              node.rotation.size()
-                ? PXR_NS::GfQuatd(
-                    node.rotation[3], node.rotation[0], node.rotation[1], node.rotation[2])
-                : PXR_NS::GfQuatd(0);
-            PXR_NS::GfMatrix4d m = PXR_NS::GfMatrix4d(r, t);
-
             // We already checked above that the node index is valid
             auto nameIt = ctx.skeletonNodeNames.find(nodeIndex);
             if (nameIt == ctx.skeletonNodeNames.end()) {
@@ -3717,7 +3733,7 @@ importSkeletons(ImportGltfContext& ctx)
             const std::string& name = nameIt->second;
             skeleton.joints[jointIdx] = PXR_NS::TfToken(name);
             skeleton.jointNames[jointIdx] = PXR_NS::TfToken(node.name);
-            skeleton.restTransforms[jointIdx] = m;
+            skeleton.restTransforms[jointIdx] = getLocalTransform(node);
         }
 
         // Validate and read inverse bind matrices accessor
@@ -3797,8 +3813,9 @@ importSkeletons(ImportGltfContext& ctx)
                              skin.inverseBindMatrices,
                              reinterpret_cast<uint8_t*>(inverseBindMatricesFloat.data()),
                              inverseBindMatricesFloat.size() * sizeof(PXR_NS::GfMatrix4f));
-            for (size_t jointIdx = 0; jointIdx < skin.joints.size(); jointIdx++) {
-                skeleton.bindTransforms[jointIdx] =
+            const std::vector<int>& skeletonJoints = ctx.skeletonJoints[skinIndex];
+            for (size_t jointIdx = 0; jointIdx < skeletonJoints.size(); jointIdx++) {
+                skeleton.bindTransforms[skeletonJoints[jointIdx]] =
                   PXR_NS::GfMatrix4d(inverseBindMatricesFloat[jointIdx]).GetInverse();
             }
         }
@@ -4045,13 +4062,12 @@ importSkeletonAnimations(ImportGltfContext& ctx)
     if (ctx.gltf->skins.size() <= 0)
         return;
 
-    // Compute the set of all skeleteon nodes that are animated
+    // Compute the set of all nodes that are animated
     std::unordered_set<int> animatedNodeSet;
     for (size_t animationTrackIndex = 0; animationTrackIndex < ctx.usd->animationTracks.size();
          animationTrackIndex++) {
         const tinygltf::Animation& animation = ctx.gltf->animations[animationTrackIndex];
 
-        // Select those animated nodes that correspond to skeleton nodes
         for (const tinygltf::AnimationChannel& channel : animation.channels) {
             auto nodeIt = ctx.nodeMap.find(channel.target_node);
             if (nodeIt == ctx.nodeMap.end()) {
@@ -4063,21 +4079,6 @@ importSkeletonAnimations(ImportGltfContext& ctx)
                 TF_WARN("USD node index %d out of bounds (length %zu)",
                         nodeIt->second,
                         ctx.usd->nodes.size());
-                continue;
-            }
-            if (!ctx.usd->nodes[nodeIt->second].isJoint) {
-                if (channel.target_node < 0 ||
-                    static_cast<size_t>(channel.target_node) >= ctx.gltf->nodes.size()) {
-                    TF_WARN("Node index %d out of bounds (length %zu)",
-                            channel.target_node,
-                            ctx.gltf->nodes.size());
-                } else {
-                    const tinygltf::Node& node = ctx.gltf->nodes[channel.target_node];
-                    TF_DEBUG_MSG(FILE_FORMAT_GLTF,
-                                 "Found non skeleton node %d %s\n",
-                                 channel.target_node,
-                                 node.name.c_str());
-                }
                 continue;
             }
             animatedNodeSet.insert(channel.target_node);
@@ -4098,15 +4099,13 @@ importSkeletonAnimations(ImportGltfContext& ctx)
     }
 
     for (size_t skinIdx = 0; skinIdx < ctx.gltf->skins.size(); skinIdx++) {
-        const tinygltf::Skin& skin = ctx.gltf->skins[skinIdx];
-
         Skeleton& skeleton = ctx.usd->skeletons[skinIdx];
 
         // Determine the set of animated nodes affecting this skeleton
         std::vector<int> skelAnimNodes;
-        for (size_t q = 0; q < skin.joints.size(); q++) {
-            if (animatedNodeSet.count(skin.joints[q])) {
-                skelAnimNodes.push_back(skin.joints[q]);
+        for (int nodeIndex : ctx.skeletonNodes[skinIdx]) {
+            if (animatedNodeSet.count(nodeIndex)) {
+                skelAnimNodes.push_back(nodeIndex);
             }
         }
 
@@ -4680,6 +4679,85 @@ cancelCameraAndLightNodeScale(ImportGltfContext& ctx)
     }
 }
 
+// The glTF nodes above a node, starting with its parent
+std::vector<int>
+getAncestors(const ImportGltfContext& ctx, int nodeIndex)
+{
+    std::vector<int> ancestors;
+    auto it = ctx.parentMap.find(nodeIndex);
+    while (it != ctx.parentMap.end() && it->second >= 0) {
+        ancestors.push_back(it->second);
+        it = ctx.parentMap.find(it->second);
+    }
+    return ancestors;
+}
+
+// The deepest glTF node above all joints of a skin, or -1. A skeleton below it gets the transforms
+// and the animations of the nodes above. The skeleton property of a skin is only a hint, and glTF
+// ignores the transform of the node with the skinned mesh.
+int
+getSkeletonParent(const ImportGltfContext& ctx, const tinygltf::Skin& skin)
+{
+    std::unordered_map<int, size_t> jointCounts; // the number of joints below each node
+    for (int joint : skin.joints) {
+        for (int ancestor : getAncestors(ctx, joint)) {
+            jointCounts[ancestor]++;
+        }
+    }
+    for (int ancestor : getAncestors(ctx, skin.joints.empty() ? -1 : skin.joints[0])) {
+        if (jointCounts[ancestor] == skin.joints.size()) {
+            return ancestor;
+        }
+    }
+    return -1;
+}
+
+// The glTF nodes for the joints of a skeleton: the joints of the skin and the nodes between them
+// and the parent of the skeleton, as only joints can transform joints in UsdSkel. It also needs
+// parents before their children, which glTF does not ask for.
+std::vector<int>
+getSkeletonNodes(const ImportGltfContext& ctx, const tinygltf::Skin& skin, int skeletonParent)
+{
+    std::vector<int> nodes;
+    std::unordered_set<int> addedNodes;
+    for (int joint : skin.joints) {
+        std::vector<int> newNodes;
+        if (addedNodes.insert(joint).second) {
+            newNodes.push_back(joint);
+            for (int ancestor : getAncestors(ctx, joint)) {
+                if (ancestor == skeletonParent || !addedNodes.insert(ancestor).second) {
+                    break;
+                }
+                newNodes.push_back(ancestor);
+            }
+        }
+        nodes.insert(nodes.end(), newNodes.rbegin(), newNodes.rend());
+    }
+    return nodes;
+}
+
+// Returns the mesh for a skeleton whose joints have the given indices for the joints of the skin.
+// This is the mesh itself, or a copy if its joint indices change, as other skins can use it too.
+int
+addSkinnedMesh(ImportGltfContext& ctx, int meshIndex, const std::vector<int>& skeletonJoints)
+{
+    bool sameJoints = true;
+    for (size_t i = 0; i < skeletonJoints.size(); i++) {
+        sameJoints &= skeletonJoints[i] == static_cast<int>(i);
+    }
+    if (sameJoints) {
+        return meshIndex;
+    }
+    Mesh mesh = ctx.usd->meshes[meshIndex];
+    for (int& joint : mesh.joints) {
+        if (joint >= 0 && static_cast<size_t>(joint) < skeletonJoints.size()) {
+            joint = skeletonJoints[joint];
+        }
+    }
+    ctx.usd->meshes.push_back(std::move(mesh));
+    return static_cast<int>(ctx.usd->meshes.size()) - 1;
+}
+
 // Import nodes from tinygltf Model to UsdData. We traverse the glTF nodes recursively
 // For nodes with mesh and skin, we add the mesh to the root node of the skeleton held by the skin.
 bool
@@ -4724,12 +4802,28 @@ importNodes(ImportGltfContext& ctx)
 
     cancelCameraAndLightNodeScale(ctx);
 
-    // Set up relationships for skinned nodes, now that the traversal is done
+    // Choose the joints of the skeletons, now that the traversal is done
+    for (size_t skinIndex = 0; skinIndex < ctx.gltf->skins.size(); skinIndex++) {
+        const tinygltf::Skin& skin = ctx.gltf->skins[skinIndex];
+        const int skeletonParent = getSkeletonParent(ctx, skin);
+        if (skeletonParent >= 0) {
+            ctx.usd->skeletons[skinIndex].parent = ctx.nodeMap.at(skeletonParent);
+        }
+        ctx.skeletonNodes[skinIndex] = getSkeletonNodes(ctx, skin, skeletonParent);
+        std::unordered_map<int, int> jointIndices;
+        for (int skeletonNode : ctx.skeletonNodes[skinIndex]) {
+            jointIndices.emplace(skeletonNode, static_cast<int>(jointIndices.size()));
+        }
+        for (int joint : skin.joints) {
+            ctx.skeletonJoints[skinIndex].push_back(jointIndices.at(joint));
+        }
+    }
+
+    // Set up relationships for skinned nodes
+    std::set<std::pair<int, int>> skinnedMeshes;
     for (int nodeIndex : skinnedNodes) {
         // These nodeIndices are valid, we only pushed back ones we could find in the gltf->nodes
         const tinygltf::Node& node = ctx.gltf->nodes[nodeIndex];
-
-        int gltfSkinRootNodexIndex = nodeIndex;
 
         if (node.skin < 0 || static_cast<size_t>(node.skin) >= ctx.gltf->skins.size()) {
             TF_WARN("Skin index %d is out of bounds (max: %zu)", node.skin, ctx.gltf->skins.size());
@@ -4740,43 +4834,14 @@ importNodes(ImportGltfContext& ctx)
             continue;
         }
 
-        int gltfSkeletonNodeIndex = ctx.gltf->skins[node.skin].skeleton;
-        // If the skin has a skeleton, find the parent node of the skeleton
-        if (gltfSkeletonNodeIndex >= 0) {
-            auto parentIt = ctx.parentMap.find(gltfSkeletonNodeIndex);
-            int gltfSkeletonNodeParentIndex =
-              (parentIt != ctx.parentMap.end()) ? parentIt->second : -1;
-
-            // Check if the parent of the skeleton exists
-            if (gltfSkeletonNodeParentIndex != -1) {
-                gltfSkinRootNodexIndex = gltfSkeletonNodeParentIndex;
-            }
-        } else {
-            // If the skin has no skeleton, find the parent node of the skin
-            auto parentIt = ctx.parentMap.find(nodeIndex);
-            int parentIndex = (parentIt != ctx.parentMap.end()) ? parentIt->second : -1;
-            if (parentIndex != -1) {
-                gltfSkinRootNodexIndex = parentIndex;
-            }
-        }
-
-        auto nodeIt = ctx.nodeMap.find(gltfSkinRootNodexIndex);
-        if (nodeIt == ctx.nodeMap.end()) {
-            TF_WARN("Could not find USD node index for glTF node %d", gltfSkinRootNodexIndex);
-            continue;
-        }
-        int usdSkinRootNodeIndex = nodeIt->second;
-
         // ctx.usd->skeletons was resized at the very start to match the size of ctx.gltf->skins
         // and we've validated the skin index above, so we can safely access it here.
         Skeleton& skeleton = ctx.usd->skeletons[node.skin];
-        skeleton.parent = usdSkinRootNodeIndex;
 
-        auto& skinningTargets = skeleton.meshSkinningTargets;
-        for (auto m : ctx.meshes[node.mesh]) {
-            if (std::find(skinningTargets.begin(), skinningTargets.end(), m) ==
-                skinningTargets.end()) {
-                skinningTargets.push_back(m);
+        if (skinnedMeshes.insert({ node.skin, node.mesh }).second) {
+            const std::vector<int>& joints = ctx.skeletonJoints[node.skin];
+            for (int m : ctx.meshes[node.mesh]) {
+                skeleton.meshSkinningTargets.push_back(addSkinnedMesh(ctx, m, joints));
             }
         }
     }
@@ -4950,6 +5015,8 @@ importGltf(const ImportGltfOptions& options,
         // Resize the skeletons array before importing nodes, to allow skinning targets to be
         // added during importNodes
         ctx.usd->skeletons.resize(ctx.gltf->skins.size());
+        ctx.skeletonNodes.resize(ctx.gltf->skins.size());
+        ctx.skeletonJoints.resize(ctx.gltf->skins.size());
         TF_DEBUG_MSG(FILE_FORMAT_GLTF, "Starting nodes import...\n");
         importNodes(ctx);
         TF_DEBUG_MSG(FILE_FORMAT_GLTF, "Starting skeletons import...\n");
