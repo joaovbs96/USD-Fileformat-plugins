@@ -17,6 +17,7 @@ governing permissions and limitations under the License.
 #include <fileformatutils/test.h>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <map>
 #include <obj.h>
 #include <pxr/base/tf/diagnosticMgr.h>
 #include <pxr/usd/ar/asset.h>
@@ -95,6 +96,36 @@ TEST(OBJSanityTests, LoadMaterialLibraryFromDirectoryWithSpace)
         }
     }
     EXPECT_EQ(materialCount, 1u) << "material from the material library was not imported";
+}
+
+// One mtllib line may list several material libraries. A file name may contain spaces.
+TEST(OBJSanityTests, MtllibListsSeveralFiles)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeFile(tmp.path / "first.mtl", "newmtl red\nPr 0.25\n");
+    writeFile(tmp.path / "the second.mtl", "newmtl blue\nPr 0.75\n");
+    writeFile(tmp.path / "two.obj",
+              "mtllib first.mtl the second.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "usemtl red\nf 1 2 3\n"
+              "usemtl blue\nf 3 2 1\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "two.obj").string());
+    ASSERT_TRUE(stage);
+
+    UsdData imported;
+    ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+    std::map<std::string, float> roughness;
+    for (const OpenPbrMaterial& m : imported.openPbrMaterials) {
+        roughness[m.name] = m.specular_roughness.value.GetWithDefault<float>(-1.0f);
+    }
+    for (const Material& m : imported.materials) {
+        roughness[m.name] = m.roughness.value.GetWithDefault<float>(-1.0f);
+    }
+    ASSERT_EQ(roughness.size(), 2u);
+    EXPECT_FLOAT_EQ(roughness["red"], 0.25f);
+    EXPECT_FLOAT_EQ(roughness["blue"], 0.75f);
 }
 
 // An MTL keyword must not match the start of a longer one: "d" is not "disp" or "decal", and the
