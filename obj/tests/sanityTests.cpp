@@ -166,6 +166,51 @@ TEST(OBJSanityTests, MtllibListsSeveralFiles)
     EXPECT_FLOAT_EQ(roughness["blue"], 0.75f);
 }
 
+// The maps of a material library in another folder are looked for beside it, then beside the OBJ.
+TEST(OBJSanityTests, MtlMapsBesideTheMaterialLibrary)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    std::filesystem::create_directories(tmp.path / "materials");
+    std::filesystem::create_directories(tmp.path / "textures");
+    writeSolidPng(tmp.path / "materials" / "beside.png", 2, 2, GfVec4f(1.0f, 0.0f, 0.0f, 1.0f));
+    writeSolidPng(tmp.path / "beside.png", 2, 2, GfVec4f(0.0f, 0.0f, 0.0f, 1.0f));
+    writeSolidPng(tmp.path / "textures" / "above.png", 2, 2, GfVec4f(1.0f, 0.0f, 0.0f, 1.0f));
+    writeSolidPng(tmp.path / "root.png", 2, 2, GfVec4f(1.0f, 0.0f, 0.0f, 1.0f));
+    writeFile(tmp.path / "materials" / "maps.mtl",
+              "newmtl beside\nmap_Kd beside.png\n"
+              "newmtl above\nmap_Kd ../textures/above.png\n"
+              "newmtl root\nmap_Kd root.png\n");
+    writeFile(tmp.path / "maps.obj",
+              "mtllib materials/maps.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "vt 0 0\nvt 1 0\nvt 0 1\n"
+              "usemtl beside\nf 1/1 2/2 3/3\n"
+              "usemtl above\nf 1/1 2/2 3/3\n"
+              "usemtl root\nf 1/1 2/2 3/3\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "maps.obj").string());
+    ASSERT_TRUE(stage);
+
+    UsdData imported;
+    ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+    std::map<std::string, int> textures;
+    for (const OpenPbrMaterial& m : imported.openPbrMaterials) {
+        textures[m.name] = m.base_color.image;
+    }
+    for (const Material& m : imported.materials) {
+        textures[m.name] = m.diffuseColor.image;
+    }
+    ASSERT_EQ(textures.size(), 3u);
+    for (const auto& [name, index] : textures) {
+        SCOPED_TRACE(name);
+        ASSERT_GE(index, 0);
+        Image image;
+        ASSERT_TRUE(image.read(imported.images[index]));
+        EXPECT_FLOAT_EQ(image.pixels[0], 1.0f);
+    }
+}
+
 // An MTL keyword must not match the start of a longer one: "d" is not "disp" or "decal", and the
 // "-t" map option is not "-texres".
 TEST(OBJSanityTests, MtlKeywordsMatchWholeWords)
