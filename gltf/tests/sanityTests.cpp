@@ -586,7 +586,8 @@ TEST(GlTFSanityTests, ImportExtDispersion)
 
 // Point primitives are imported as UsdGeomPoints and line primitives as linear
 // UsdGeomBasisCurves, with one curve per segment (LINES), one open curve (LINE_STRIP), or one
-// curve that returns to its first point (LINE_LOOP). Indexed vertices are expanded.
+// curve that returns to its first point (LINE_LOOP). Indexed vertices are expanded. The widths are
+// a thousandth of the primitive's size.
 TEST(GlTFSanityTests, ImportPointsAndLinesAsPointsAndCurves)
 {
     ScopedTempDir tmp;
@@ -619,6 +620,18 @@ TEST(GlTFSanityTests, ImportPointsAndLinesAsPointsAndCurves)
     int pointClouds = 0;
     std::map<std::string, VtIntArray> curveCounts;
     std::map<std::string, VtVec3fArray> curvePoints;
+    auto checkWidths = [](const UsdAttribute& attribute, const VtVec3fArray& points) {
+        GfRange3f bounds;
+        for (const GfVec3f& point : points) {
+            bounds.UnionWith(point);
+        }
+        VtFloatArray widths;
+        ASSERT_TRUE(attribute.Get(&widths));
+        ASSERT_EQ(widths.size(), points.size());
+        for (float width : widths) {
+            EXPECT_FLOAT_EQ(width, bounds.GetSize().GetLength() / 1000.0f);
+        }
+    };
     for (const UsdPrim& prim : stage->Traverse()) {
         if (prim.IsA<UsdGeomMesh>()) {
             meshes++;
@@ -627,6 +640,7 @@ TEST(GlTFSanityTests, ImportPointsAndLinesAsPointsAndCurves)
             VtVec3fArray points;
             UsdGeomPoints(prim).GetPointsAttr().Get(&points);
             EXPECT_EQ(points.size(), 3u);
+            checkWidths(UsdGeomPoints(prim).GetWidthsAttr(), points);
         } else if (prim.IsA<UsdGeomBasisCurves>()) {
             UsdGeomBasisCurves curves(prim);
             TfToken type;
@@ -635,6 +649,7 @@ TEST(GlTFSanityTests, ImportPointsAndLinesAsPointsAndCurves)
             const std::string name = prim.GetName();
             curves.GetCurveVertexCountsAttr().Get(&curveCounts[name]);
             curves.GetPointsAttr().Get(&curvePoints[name]);
+            checkWidths(curves.GetWidthsAttr(), curvePoints[name]);
         }
     }
     EXPECT_EQ(meshes, 0);

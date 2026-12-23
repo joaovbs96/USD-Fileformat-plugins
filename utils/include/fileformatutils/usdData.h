@@ -185,7 +185,7 @@ struct USDFFUTILS_API Mesh
     PXR_NS::VtIntArray faces;
     PXR_NS::VtIntArray indices;
     PXR_NS::VtVec3fArray points;
-    PXR_NS::VtFloatArray pointWidths;
+    PXR_NS::VtFloatArray pointWidths; // one per point, for points and curves
     Primvar<PXR_NS::GfVec3f> normals;
     // XXX tangents in USD are usually GfVec3f and are only supported by Hermite curves. Something
     // is not quite right
