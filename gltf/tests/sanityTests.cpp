@@ -5768,13 +5768,15 @@ TEST(GlTFSanityTests, MissingTextureKeepsFactor)
     EXPECT_NEAR(baseColor[2], 0.6f, 1e-5f);
 }
 
-// The sampler of an animation channel. The values are x, y, z or x, y, z, w.
+// The sampler of an animation channel. The values are x, y, z or x, y, z, w; for CUBICSPLINE, the
+// in-tangent, the value and the out-tangent of each time.
 struct GltfSampler
 {
     int node;
     std::string path;
     std::vector<float> times;
     std::vector<GfVec4d> values;
+    std::string interpolation = "LINEAR";
 };
 
 // The value of a channel at a time, by the rules of glTF
@@ -5782,19 +5784,32 @@ static GfVec4d
 getGltfAnimatedValue(const GltfSampler& sampler, double time)
 {
     const std::vector<float>& times = sampler.times;
+    const std::vector<GfVec4d>& values = sampler.values;
+    const bool isSpline = sampler.interpolation == "CUBICSPLINE";
     if (time <= times.front()) {
-        return sampler.values.front();
+        return isSpline ? values[1] : values.front();
     }
     if (time >= times.back()) {
-        return sampler.values.back();
+        return isSpline ? values[values.size() - 2] : values.back();
     }
     size_t k = 0;
     while (time >= times[k + 1]) {
         k++;
     }
-    const double t = (time - times[k]) / (times[k + 1] - times[k]);
-    const GfVec4d v0 = sampler.values[k];
-    const GfVec4d v1 = sampler.values[k + 1];
+    const double duration = times[k + 1] - times[k];
+    const double t = (time - times[k]) / duration;
+    if (sampler.interpolation == "STEP") {
+        return values[k];
+    }
+    if (isSpline) {
+        const GfVec4d v = values[3 * k + 1] * (2 * t * t * t - 3 * t * t + 1) +
+                          values[3 * k + 2] * duration * (t * t * t - 2 * t * t + t) +
+                          values[3 * k + 4] * (3 * t * t - 2 * t * t * t) +
+                          values[3 * k + 3] * duration * (t * t * t - t * t);
+        return sampler.path == "rotation" ? v.GetNormalized() : v;
+    }
+    const GfVec4d v0 = values[k];
+    const GfVec4d v1 = values[k + 1];
     if (sampler.path == "rotation") {
         const double d = GfDot(v0, v1);
         const double a = std::acos(std::min(std::abs(d), 1.0));
@@ -5858,7 +5873,8 @@ testAnimatedTransforms(const std::vector<GltfSampler>& samplers)
             { "target", { { "node", sampler.node }, { "path", sampler.path } } } });
         const size_t input = addAccessor(sampler.times, "SCALAR", 1);
         const size_t output = addAccessor(values, isRotation ? "VEC4" : "VEC3", isRotation ? 4 : 3);
-        animation["samplers"].push_back({ { "input", input }, { "output", output } });
+        animation["samplers"].push_back(
+          { { "input", input }, { "output", output }, { "interpolation", sampler.interpolation } });
         for (size_t k = 0; k < sampler.times.size(); k++) {
             times.insert(sampler.times[k]);
             if (k > 0) {
@@ -5955,4 +5971,52 @@ TEST(GlTFSanityTests, JointAnimationWithOneKey)
                              { 1, "translation", { 1 }, { { 0, 0, 3, 0 } } },
                              { 1, "scale", { 1 }, { { 2, 2, 2, 0 } } },
                              { 2, "rotation", { 0, 2 }, { { 0, 0, 0, 1 }, { 0, 0.8, 0, 0.6 } } } });
+}
+
+// STEP holds a value until the next key
+TEST(GlTFSanityTests, StepAnimation)
+{
+    testAnimatedTransforms(
+      { { 1,
+          "rotation",
+          { 0, 1, 2 },
+          { { 0, 0, 0, 1 }, { 0, 0, 0.8, 0.6 }, { 0.6, 0, 0, 0.8 } },
+          "STEP" },
+        { 1, "translation", { 0.5, 1 }, { { 0, 0, 0, 0 }, { 0, 3, 0, 0 } }, "STEP" },
+        { 2, "scale", { 0, 1.5 }, { { 1, 1, 1, 0 }, { 2, 1, 4, 0 } }, "STEP" },
+        { 2, "rotation", { 0, 0.7, 2 }, { { 0, 0, 0, 1 }, { 0, 0.8, 0, 0.6 }, { 0, 0, 0, 1 } } } });
+}
+
+// CUBICSPLINE becomes samples of the curve, with normalized rotations
+TEST(GlTFSanityTests, CubicSplineAnimation)
+{
+    testAnimatedTransforms(
+      { { 1,
+          "rotation",
+          { 0, 1, 1.5 },
+          { { 0, 0, 0, 0 },
+            { 0, 0, 0, 1 },
+            { 1, 0, 0, 0 },
+            { 0, 1, 0, 0 },
+            { 0, 0, 0.8, 0.6 },
+            { 0, 0, -1, 0.5 },
+            { 0, 0, 0, 0 },
+            { 0.6, 0, 0, 0.8 },
+            { 0, 0, 0, 0 } },
+          "CUBICSPLINE" },
+        { 1,
+          "translation",
+          { 0, 2 },
+          { { 0, 0, 0, 0 },
+            { 0, 0, 0, 0 },
+            { 0, 4, 0, 0 },
+            { 1, 0, 0, 0 },
+            { 0, 3, 0, 0 },
+            { 0, 0, 0, 0 } },
+          "CUBICSPLINE" },
+        { 2, "scale", { 0.5 }, { { 5, 5, 5, 0 }, { 1, 2, 3, 0 }, { 7, 7, 7, 0 } }, "CUBICSPLINE" },
+        { 2,
+          "translation",
+          { 0, 0.7, 2 },
+          { { 0, 0, 0, 0 }, { 0, 0.8, 0, 0 }, { 0, 0, 0, 0 } } } });
 }
