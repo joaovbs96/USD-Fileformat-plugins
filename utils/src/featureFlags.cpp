@@ -11,6 +11,7 @@ governing permissions and limitations under the License.
 */
 #include <fileformatutils/featureFlags.h>
 
+#include <pxr/base/arch/env.h>
 #include <pxr/base/tf/diagnosticLite.h>
 
 #ifndef USD_FILEFORMATS_DEFAULT_WRITE_USDPREVIEWSURFACE
@@ -112,7 +113,10 @@ applyMaterialModelDefaults(bool& writeUsdPreviewSurface, bool& writeASM, bool& w
       PXR_NS::TfGetEnvSetting(PXR_NS::USD_FILEFORMATS_WRITE_USDPREVIEWSURFACE);
     writeASM = PXR_NS::TfGetEnvSetting(PXR_NS::USD_FILEFORMATS_WRITE_ASM);
     writeOpenPBR = PXR_NS::TfGetEnvSetting(PXR_NS::USD_FILEFORMATS_WRITE_OPENPBR);
-    warnOnceOnDeprecatedMaterialSettings(writeASM, writeUsdPreviewSurface);
+    // UsdPreviewSurface is on by default: warn only about a variable that somebody set
+    const bool setUsdPreviewSurface =
+      PXR_NS::ArchHasEnv("USD_FILEFORMATS_WRITE_USDPREVIEWSURFACE") && writeUsdPreviewSurface;
+    warnOnceOnDeprecatedMaterialSettings(writeASM, setUsdPreviewSurface);
 }
 
 }

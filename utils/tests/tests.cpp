@@ -25,6 +25,7 @@ governing permissions and limitations under the License.
 #include <fileformatutils/sdfUtils.h>
 #include <fileformatutils/usdData.h>
 
+#include <pxr/base/arch/env.h>
 #include <pxr/base/arch/fileSystem.h>
 #include <pxr/base/gf/math.h>
 #include <pxr/base/gf/vec3f.h>
@@ -2067,6 +2068,27 @@ TEST(FileFormatUtilsTests, deprecatedMaterialSettingsWarnOncePerProcess)
     EXPECT_EQ(countWarningsMentioning(silent.GetWarnings(), "USD_FILEFORMATS_WRITE_ASM"), 0);
     EXPECT_EQ(
       countWarningsMentioning(silent.GetWarnings(), "USD_FILEFORMATS_WRITE_USDPREVIEWSURFACE"), 0);
+}
+
+// UsdPreviewSurface networks are written by default; only a set variable gives the warning.
+TEST(FileFormatUtilsTests, defaultUsdPreviewSurfaceSettingDoesNotWarn)
+{
+    const std::string name = "USD_FILEFORMATS_WRITE_USDPREVIEWSURFACE";
+    bool writeUsdPreviewSurface, writeASM, writeOpenPBR;
+    applyMaterialModelDefaults(writeUsdPreviewSurface, writeASM, writeOpenPBR);
+    if (ArchHasEnv(name) || !writeUsdPreviewSurface) {
+        GTEST_SKIP() << name << " is set or off by default";
+    }
+    for (int expected : { 0, 1 }) {
+        if (expected) {
+            ArchSetEnv(name, "1", true);
+        }
+        resetDeprecationWarningOnceFlagsForTesting();
+        UsdDiagnosticDelegate delegate;
+        applyMaterialModelDefaults(writeUsdPreviewSurface, writeASM, writeOpenPBR);
+        EXPECT_EQ(countWarningsMentioning(delegate.GetWarnings(), name), expected);
+    }
+    ArchRemoveEnv(name);
 }
 
 /// InputTranslator tests //////////////////////////////////////////////////////////////////////////
