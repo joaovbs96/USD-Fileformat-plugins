@@ -34,6 +34,7 @@ ObjResolver::readCache(const std::string& filename, std::vector<ImageAsset>& ima
     importOptions.importMaterials = true;
     importOptions.importImages = true;
     importOptions.importPhong = false; // TODO pass this option from user or change resolver
+    importOptions.deferImages = true;
     importObj(importOptions, obj, usd);
     images = std::move(usd.images);
 }

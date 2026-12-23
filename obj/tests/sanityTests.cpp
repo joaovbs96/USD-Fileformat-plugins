@@ -437,8 +437,10 @@ TEST(OBJSanityTests, MtlBumpSlopeIsHeightDifferencePerTexel)
               std::string(heightAsset.image.begin(), heightAsset.image.end()));
     writeFile(tmp.path / "ramp.mtl",
               "newmtl plain\nbump ramp.png\nnewmtl strong\nbump -bm 2 ramp.png\n");
+    // The map read from the package is of the first definition too
+    writeFile(tmp.path / "later.mtl", "newmtl strong\nbump -bm 4 ramp.png\n");
     writeFile(tmp.path / "ramp.obj",
-              "mtllib ramp.mtl\n"
+              "mtllib ramp.mtl later.mtl\n"
               "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
               "vt 0 0\nvt 1 0\nvt 0 1\n"
               "usemtl plain\nf 1/1 2/2 3/3\n"

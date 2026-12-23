@@ -22,6 +22,7 @@ governing permissions and limitations under the License.
 
 #include "api.h"
 #include "common.h"
+#include <functional>
 #include <map>
 #include <optional>
 #include <pxr/base/gf/matrix4d.h>
@@ -352,6 +353,8 @@ struct USDFFUTILS_API ImageAsset
     std::string uri;
     ImageFormat format = ImageFormatUnknown;
     std::vector<uint8_t> image;
+    // Fills the image data in when it is first needed, if the data was left out
+    std::function<bool(ImageAsset&)> compute;
 };
 USDFFUTILS_API ImageFormat
 getFormat(const std::string& extension);
