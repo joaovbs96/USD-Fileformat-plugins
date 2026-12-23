@@ -46,8 +46,8 @@ public:
     // add images to the asset cache
     void populateCache(const std::string& resolvedPackagePath, std::vector<ImageAsset>&& images);
 
-    // acquire the asset map for a specific package
-    AssetMap* acquireAssetMap(
+    // acquire an asset of a specific package, which is read if it is not in the cache
+    std::shared_ptr<PXR_NS::ArAsset> acquireAsset(
       const std::string& resolvedPackagePath,
       const std::string& resolvedPackagedPath,
       std::stringstream& ss,

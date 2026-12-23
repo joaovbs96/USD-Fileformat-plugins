@@ -11,6 +11,7 @@ governing permissions and limitations under the License.
 */
 #include <fileformatutils/assetresolver.h>
 #include <fileformatutils/debugCodes.h>
+#include <pxr/base/work/withScopedParallelism.h>
 #include <pxr/usd/ar/asset.h>
 
 #include <algorithm>
@@ -26,25 +27,26 @@ class ImageArAsset : public ArAsset
 {
 public:
     explicit ImageArAsset(const std::vector<uint8_t>&& data)
-      : _data(data) {};
-    const std::vector<uint8_t>& getData() const { return _data; }
-    virtual size_t GetSize() const override { return _data.size(); }
+      : _data(std::make_shared<const std::vector<uint8_t>>(data)) {};
+    const std::vector<uint8_t>& getData() const { return *_data; }
+    virtual size_t GetSize() const override { return _data->size(); }
 
 private:
-    std::vector<uint8_t> _data;
+    // Shared with the buffers, which have to outlive the asset
+    std::shared_ptr<const std::vector<uint8_t>> _data;
 
     virtual std::shared_ptr<const char> GetBuffer() const override
     {
-        return std::shared_ptr<const char>((const char*)_data.data(), [](const char*) {});
+        return std::shared_ptr<const char>(_data, (const char*)_data->data());
     }
 
     virtual size_t Read(void* buffer, size_t count, size_t offset) const override
     {
-        if (offset >= _data.size()) {
+        if (offset >= _data->size()) {
             return 0;
         }
-        count = std::min(count, _data.size() - offset);
-        memcpy(buffer, _data.data() + offset, count);
+        count = std::min(count, _data->size() - offset);
+        memcpy(buffer, _data->data() + offset, count);
         return count;
     }
 
@@ -101,8 +103,8 @@ AssetCacheSingleton::populateCache(const std::string& resolvedPackagePath,
     }
 }
 
-AssetMap*
-AssetCacheSingleton::acquireAssetMap(
+std::shared_ptr<ArAsset>
+AssetCacheSingleton::acquireAsset(
   const std::string& resolvedPackagePath,
   const std::string& resolvedPackagedPath,
   std::stringstream& ss,
@@ -127,12 +129,19 @@ AssetCacheSingleton::acquireAssetMap(
                      ss.str().c_str(),
                      resolvedPackagePath.c_str());
         std::vector<adobe::usd::ImageAsset> images;
-        readCache(resolvedPackagePath, images); // to be defined in each plugin
+        // While this thread waits for the reader's tasks it must not take others: one that needs
+        // this cache would deadlock. The GIL is kept, since others may wait for the lock with it.
+        WorkWithScopedParallelism(
+          [&] { readCache(resolvedPackagePath, images); }, // to be defined in each plugin
+          /*dropPythonGIL=*/false);
 
         populateCache(resolvedPackagePath, std::move(images));
         assetMap = &mAssetCache[resolvedPackagePath];
     }
-    return assetMap;
+
+    // Another thread can change or erase the map as soon as the lock is released
+    auto assetIt = assetMap->assets.find(resolvedPackagedPath);
+    return assetIt != assetMap->assets.end() ? assetIt->second : nullptr;
 }
 
 } // namespace adobe::usd

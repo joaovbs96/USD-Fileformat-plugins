@@ -22,6 +22,7 @@ governing permissions and limitations under the License.
 #include <fileformatutils/layerWriteShared.h>
 #include <fileformatutils/materials.h>
 #include <fileformatutils/naming.h>
+#include <fileformatutils/resolver.h>
 #include <fileformatutils/sdfUtils.h>
 #include <fileformatutils/usdData.h>
 
@@ -32,7 +33,9 @@ governing permissions and limitations under the License.
 #include <pxr/base/tf/errorMark.h>
 #include <pxr/base/vt/array.h>
 #include <pxr/base/vt/dictionary.h>
+#include <pxr/base/work/dispatcher.h>
 #include <pxr/base/work/threadLimits.h>
+#include <pxr/usd/ar/asset.h>
 #include <pxr/usd/sdf/abstractData.h>
 #include <pxr/usd/sdf/attributeSpec.h>
 #include <pxr/usd/sdf/data.h>
@@ -49,11 +52,15 @@ governing permissions and limitations under the License.
 #include <pxr/usd/usdShade/shader.h>
 #include <pxr/usd/usdShade/utils.h>
 
+#include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <limits>
 #include <random>
+#include <thread>
 #include <tuple>
 
 // Set to true to (re-)generate USDA baselines, false to compare against them
@@ -4691,4 +4698,108 @@ TEST(InputTranslatorTests, Phong2PBRAppliesFactors)
     specularMap.colorspace = AdobeTokens->sRGB;
     EXPECT_NEAR(
       bakedRoughness(specularMap, glossMap), expected(60.0f, 0.5f * srgbToLinear(0.4f)), tolerance);
+}
+
+// Resolves packages with one image, "map.png"
+class TestResolver : public Resolver
+{
+public:
+    explicit TestResolver(std::function<void()> onRead = nullptr, size_t imageSize = 1)
+      : Resolver("TestResolver")
+      , mOnRead(std::move(onRead))
+      , mImageSize(imageSize)
+    {}
+
+protected:
+    void readCache(const std::string&, std::vector<ImageAsset>& images) override
+    {
+        if (mOnRead) {
+            mOnRead();
+        }
+        ImageAsset& image = images.emplace_back();
+        image.uri = "map.png";
+        image.image.assign(mImageSize, 1);
+    }
+
+private:
+    std::function<void()> mOnRead;
+    size_t mImageSize;
+};
+
+TEST(ResolverTests, OpenAssetWhileTheCacheIsCleared)
+{
+    TestResolver resolver;
+    std::atomic<int> missing{ 0 };
+    std::vector<std::thread> threads;
+    for (int t = 0; t < 4; ++t) {
+        threads.emplace_back([&] {
+            for (int i = 0; i < 50000; ++i) {
+                missing += resolver.OpenAsset("cleared.package", "map.png") ? 0 : 1;
+                Resolver::clearCache("cleared.package");
+            }
+        });
+    }
+    for (std::thread& thread : threads) {
+        thread.join();
+    }
+    EXPECT_EQ(missing, 0);
+}
+
+// The cache is locked while a package is read. If the reading thread took other work while it waits
+// for its own tasks, that work would deadlock when it opens an asset.
+TEST(ResolverTests, ReadingAPackageTakesNoOtherWork)
+{
+    if (WorkGetConcurrencyLimit() < 3) {
+        GTEST_SKIP() << "Needs three threads";
+    }
+
+    static thread_local bool reading = false;
+    std::atomic<bool> readTaskStarted{ false };
+    std::atomic<int> otherTasksLeft{ 300 };
+    std::atomic<int> otherTasksTaken{ 0 };
+    auto waitUntil = [](auto condition) {
+        const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+        while (!condition() && std::chrono::steady_clock::now() < end) {
+            std::this_thread::yield();
+        }
+    };
+
+    // Reads with a task on another thread that lasts as long as the other work
+    TestResolver resolver([&] {
+        reading = true;
+        WorkDispatcher readTasks;
+        readTasks.Run([&] {
+            readTaskStarted = true;
+            waitUntil([&] { return otherTasksLeft == 0; });
+        });
+        waitUntil([&] { return readTaskStarted.load(); });
+        readTasks.Wait();
+        reading = false;
+    });
+
+    WorkDispatcher otherWork;
+    otherWork.Run([&] {
+        waitUntil([&] { return readTaskStarted.load(); });
+        for (int i = otherTasksLeft; i > 0; --i) {
+            otherWork.Run([&] {
+                otherTasksTaken += reading ? 1 : 0;
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+                --otherTasksLeft;
+            });
+        }
+    });
+    EXPECT_TRUE(resolver.OpenAsset("read.package", "map.png"));
+    otherWork.Wait();
+    EXPECT_EQ(otherTasksTaken, 0);
+}
+
+TEST(ResolverTests, BufferOutlivesTheCachedAsset)
+{
+    // Large enough that freed memory leaves the process
+    const size_t size = 4 << 20;
+    TestResolver resolver(nullptr, size);
+    std::shared_ptr<const char> buffer =
+      resolver.OpenAsset("buffer.package", "map.png")->GetBuffer();
+    Resolver::clearCache("buffer.package");
+    EXPECT_TRUE(std::all_of(buffer.get(), buffer.get() + size, [](char c) { return c == 1; }));
 }

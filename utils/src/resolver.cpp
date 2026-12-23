@@ -68,7 +68,7 @@ Resolver::OpenAsset(const std::string& resolvedPackagePath, const std::string& r
     std::stringstream ss;
     ss << threadId;
 
-    AssetMap* assetMap = AssetCacheSingleton::getInstance().acquireAssetMap(
+    std::shared_ptr<ArAsset> asset = AssetCacheSingleton::getInstance().acquireAsset(
       resolvedPackagePath,
       resolvedPackagedPath,
       ss,
@@ -76,14 +76,8 @@ Resolver::OpenAsset(const std::string& resolvedPackagePath, const std::string& r
           readCache(path,
                     images); // Assuming 'readCache' is a member function of the 'Resolver' class
       });
-    if (assetMap) {
-        TF_DEBUG_MSG(UTIL_PACKAGE_RESOLVER, " : %s \n", resolvedPackagedPath.c_str());
-        auto it = assetMap->assets.find(resolvedPackagedPath);
-        if (it != assetMap->assets.end()) {
-            return it->second;
-        }
-    }
-    return std::shared_ptr<ArAsset>();
+    TF_DEBUG_MSG(UTIL_PACKAGE_RESOLVER, " : %s \n", resolvedPackagedPath.c_str());
+    return asset;
 }
 
 void
