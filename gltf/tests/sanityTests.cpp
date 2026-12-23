@@ -20,6 +20,8 @@ governing permissions and limitations under the License.
 #include <fileformatutils/test.h>
 #include <gtest/gtest.h>
 #include <pxr/base/gf/math.h>
+#include <pxr/base/gf/matrix4d.h>
+#include <pxr/base/gf/quatd.h>
 #include <pxr/base/gf/range3f.h>
 #include <pxr/base/gf/vec3d.h>
 #include <pxr/base/gf/vec3f.h>
@@ -42,6 +44,10 @@ governing permissions and limitations under the License.
 #include <pxr/usd/usdShade/material.h>
 #include <pxr/usd/usdShade/materialBindingAPI.h>
 #include <pxr/usd/usdShade/shader.h>
+#include <pxr/usd/usdSkel/cache.h>
+#include <pxr/usd/usdSkel/root.h>
+#include <pxr/usd/usdSkel/skeletonQuery.h>
+#include <pxr/usd/usdSkel/skinningQuery.h>
 
 #include <algorithm>
 #include <cmath>
@@ -4240,6 +4246,296 @@ TEST(GlTFSanityTests, InterleavedVerticesWithoutTrailingPadding)
     EXPECT_EQ(meshPoints[0],
               VtVec3fArray({ GfVec3f(0, 0, 0), GfVec3f(1, 0, 0), GfVec3f(0, 1, 0) }));
     EXPECT_TRUE(meshPoints[1].empty());
+}
+
+// The global transform of a node of the glTF nodes in `nodes`, by the rules of glTF. The animation
+// turns `animatedNode` from `turns[0]` at time 0 to `turns[1]` at time 1.
+static GfMatrix4d
+getGltfGlobalTransform(const nlohmann::json& nodes,
+                       int nodeIndex,
+                       int animatedNode,
+                       const GfQuatd (&turns)[2],
+                       double time)
+{
+    const nlohmann::json& node = nodes[nodeIndex];
+    GfMatrix4d m(1);
+    if (node.contains("matrix")) {
+        const std::vector<double> values = node["matrix"];
+        for (int i = 0; i < 16; i++) {
+            m[i / 4][i % 4] = values[i];
+        }
+    } else {
+        const std::vector<double> t = node.value("translation", std::vector<double>{ 0, 0, 0 });
+        const std::vector<double> r = node.value("rotation", std::vector<double>{ 0, 0, 0, 1 });
+        const std::vector<double> s = node.value("scale", std::vector<double>{ 1, 1, 1 });
+        const GfQuatd rotation = nodeIndex == animatedNode ? GfSlerp(time, turns[0], turns[1])
+                                                           : GfQuatd(r[3], r[0], r[1], r[2]);
+        m = GfMatrix4d().SetScale(GfVec3d(s[0], s[1], s[2])) *
+            GfMatrix4d(GfRotation(rotation), GfVec3d(t[0], t[1], t[2]));
+    }
+    for (size_t parent = 0; parent < nodes.size(); parent++) {
+        for (int child : nodes[parent].value("children", std::vector<int>())) {
+            if (child == nodeIndex) {
+                m *= getGltfGlobalTransform(
+                  nodes, static_cast<int>(parent), animatedNode, turns, time);
+            }
+        }
+    }
+    return m;
+}
+
+// Imports a glTF file with the given nodes and skins, and expects the skinned points that the rules
+// of glTF give. Mesh 0 is a triangle whose vertices follow the first joint of a skin, the second
+// joint, and both. Accessor 3 has the inverse bind matrices for two joints, accessor 6 one more.
+// The animation turns `animatedNode`, unless that is -1.
+static void
+testSkinnedPoints(const std::string& nodesJson, const std::string& skinsJson, int animatedNode)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    const nlohmann::json nodes = nlohmann::json::parse(nodesJson);
+    const nlohmann::json skins = nlohmann::json::parse(skinsJson);
+
+    const GfVec3d positions[] = { { 1, 0, 0 }, { 0, 2, 0 }, { 1, 1, 3 } };
+    const double weights[][2] = { { 1, 0 }, { 0, 1 }, { 0.25, 0.75 } };
+    const GfMatrix4d inverseBinds[] = {
+        GfMatrix4d(GfRotation(GfVec3d(0, 0, 1), 90), GfVec3d(0, -1, 0)),
+        GfMatrix4d(GfRotation(GfVec3d(1, 0, 0), 30), GfVec3d(0, -2, 1)),
+        GfMatrix4d(1)
+    };
+    const GfQuatd turns[] = { GfRotation(GfVec3d(1, 0, 0), 20).GetQuat(),
+                              GfRotation(GfVec3d(0, 1, 0), 80).GetQuat() };
+    std::vector<float> data;
+    for (const GfVec3d& position : positions) {
+        data.insert(data.end(), position.data(), position.data() + 3);
+    }
+    for (int i = 0; i < 3; i++) {
+        // The indices of the first two joints, in the space of 4 floats
+        const uint16_t joints[8] = { 0, 1 };
+        data.resize(data.size() + 4);
+        memcpy(&data[data.size() - 4], joints, sizeof(joints));
+    }
+    for (const double (&weight)[2] : weights) {
+        data.insert(data.end(), { float(weight[0]), float(weight[1]), 0, 0 });
+    }
+    for (const GfMatrix4d& matrix : inverseBinds) {
+        data.insert(data.end(), matrix.GetArray(), matrix.GetArray() + 16);
+    }
+    data.insert(data.end(), { 0, 1 });
+    for (const GfQuatd& turn : turns) {
+        const GfVec3d& v = turn.GetImaginary();
+        data.insert(data.end(), { float(v[0]), float(v[1]), float(v[2]), float(turn.GetReal()) });
+    }
+    writeFile(tmp.path / "skin.bin",
+              std::string(reinterpret_cast<const char*>(data.data()), data.size() * sizeof(float)));
+    std::string animations;
+    if (animatedNode >= 0) {
+        animations = R"("animations": [ {
+            "samplers": [ { "input": 4, "output": 5 } ],
+            "channels": [ { "sampler": 0, "target": { "path": "rotation", "node": )" +
+                     std::to_string(animatedNode) + " } } ] } ],";
+    }
+    writeFile(tmp.path / "skin.gltf", R"({
+        "asset": { "version": "2.0" },
+        "buffers": [ { "uri": "skin.bin", "byteLength": 364 } ],
+        "bufferViews": [ { "buffer": 0, "byteLength": 36 },
+                         { "buffer": 0, "byteOffset": 36, "byteLength": 48, "byteStride": 16 },
+                         { "buffer": 0, "byteOffset": 84, "byteLength": 48 },
+                         { "buffer": 0, "byteOffset": 132, "byteLength": 192 },
+                         { "buffer": 0, "byteOffset": 324, "byteLength": 8 },
+                         { "buffer": 0, "byteOffset": 332, "byteLength": 32 } ],
+        "accessors": [
+            { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+              "min": [ 0, 0, 0 ], "max": [ 1, 2, 3 ] },
+            { "bufferView": 1, "componentType": 5123, "count": 3, "type": "VEC4" },
+            { "bufferView": 2, "componentType": 5126, "count": 3, "type": "VEC4" },
+            { "bufferView": 3, "componentType": 5126, "count": 2, "type": "MAT4" },
+            { "bufferView": 4, "componentType": 5126, "count": 2, "type": "SCALAR",
+              "min": [ 0 ], "max": [ 1 ] },
+            { "bufferView": 5, "componentType": 5126, "count": 2, "type": "VEC4" },
+            { "bufferView": 3, "componentType": 5126, "count": 3, "type": "MAT4" }
+        ],
+        "meshes": [ { "primitives": [
+            { "attributes": { "POSITION": 0, "JOINTS_0": 1, "WEIGHTS_0": 2 } } ] } ],
+        )" + animations + R"(
+        "nodes": )" + nodesJson + R"(,
+        "skins": )" + skinsJson + R"(,
+        "scenes": [ { "nodes": [ 0 ] } ],
+        "scene": 0
+    })");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "skin.gltf").string());
+    ASSERT_TRUE(stage);
+
+    std::vector<UsdTimeCode> times = { UsdTimeCode::Default() };
+    if (animatedNode >= 0) {
+        times = { 0.0, 0.5, 1.0 };
+    }
+    for (UsdTimeCode time : times) {
+        // The points of each skinned mesh in USD, in the order of the skins
+        std::vector<VtVec3fArray> actual;
+        UsdSkelCache cache;
+        for (const UsdPrim& prim : stage->Traverse()) {
+            UsdSkelRoot skelRoot(prim);
+            if (!skelRoot) {
+                continue;
+            }
+            std::vector<UsdSkelBinding> bindings;
+            cache.Populate(skelRoot, UsdPrimDefaultPredicate);
+            cache.ComputeSkelBindings(skelRoot, &bindings, UsdPrimDefaultPredicate);
+            for (const UsdSkelBinding& binding : bindings) {
+                UsdSkelSkeletonQuery skelQuery = cache.GetSkelQuery(binding.GetSkeleton());
+                VtMatrix4dArray jointTransforms;
+                ASSERT_TRUE(skelQuery.ComputeSkinningTransforms(&jointTransforms, time));
+                const GfMatrix4d skelToWorld =
+                  binding.GetSkeleton().ComputeLocalToWorldTransform(time);
+                for (const UsdSkelSkinningQuery& skinningQuery : binding.GetSkinningTargets()) {
+                    VtVec3fArray& points = actual.emplace_back();
+                    UsdGeomMesh(skinningQuery.GetPrim()).GetPointsAttr().Get(&points);
+                    ASSERT_TRUE(skinningQuery.ComputeSkinnedPoints(jointTransforms, &points, time));
+                    for (GfVec3f& point : points) {
+                        point = GfVec3f(skelToWorld.Transform(point));
+                    }
+                }
+            }
+        }
+
+        ASSERT_EQ(actual.size(), skins.size());
+        for (size_t s = 0; s < skins.size(); s++) {
+            SCOPED_TRACE("skin " + std::to_string(s));
+            const std::vector<int> joints = skins[s]["joints"];
+            GfVec3f expected[3];
+            for (int i = 0; i < 3; i++) {
+                GfVec3d point(0);
+                for (int j = 0; j < 2; j++) {
+                    GfMatrix4d m = getGltfGlobalTransform(nodes,
+                                                          joints[j],
+                                                          animatedNode,
+                                                          turns,
+                                                          time.IsDefault() ? 0 : time.GetValue());
+                    if (skins[s].contains("inverseBindMatrices")) {
+                        m = inverseBinds[j] * m;
+                    }
+                    point += weights[i][j] * m.Transform(positions[i]);
+                }
+                expected[i] = GfVec3f(point);
+            }
+            // The prims need not be in the order of the skins
+            const bool isMatch =
+              std::any_of(actual.begin(), actual.end(), [&](const VtVec3fArray& points) {
+                  return points.size() == 3 && GfIsClose(points[0], expected[0], 1e-4) &&
+                         GfIsClose(points[1], expected[1], 1e-4) &&
+                         GfIsClose(points[2], expected[2], 1e-4);
+              });
+            EXPECT_TRUE(isMatch) << "at time " << time << ", expected " << expected[0] << " "
+                                 << expected[1] << " " << expected[2] << ", got " << actual[0];
+        }
+    }
+}
+
+// A rotated node that is no joint, between the root of the scene and the first joint. It is the
+// skeleton of the skin, or there is none.
+TEST(GlTFSanityTests, SkinBelowRotatedNode)
+{
+    const std::string nodes = R"([
+        { "children": [ 1, 4 ], "translation": [ 0, 0, 5 ] },
+        { "children": [ 2 ], "rotation": [ 0.6, 0, 0, 0.8 ], "translation": [ 1, 0, 0 ] },
+        { "children": [ 3 ], "translation": [ 0, 1, 0 ] },
+        { "rotation": [ 0, 0, 0.8, 0.6 ], "translation": [ 0, 2, 0 ] },
+        { "mesh": 0, "skin": 0 } ])";
+    const std::string joints = R"("joints": [ 2, 3 ], "inverseBindMatrices": 3)";
+    for (int animatedNode : { -1, 0, 1, 2, 3 }) {
+        SCOPED_TRACE("animated node " + std::to_string(animatedNode));
+        testSkinnedPoints(nodes, R"([ { "skeleton": 1, )" + joints + " } ]", animatedNode);
+        testSkinnedPoints(nodes, "[ { " + joints + " } ]", animatedNode);
+    }
+}
+
+// The joints of a skin can have more than one root, with nodes above that are no joints
+TEST(GlTFSanityTests, SkinWithSeveralRootJoints)
+{
+    const std::string nodes = R"([
+        { "children": [ 1, 3, 4 ], "scale": [ 2, 2, 2 ] },
+        { "children": [ 2 ], "rotation": [ 0.6, 0, 0, 0.8 ], "translation": [ 1, 0, 0 ] },
+        { "translation": [ 0, 1, 0 ] },
+        { "rotation": [ 0, 0, 0.8, 0.6 ], "translation": [ 0, 2, 0 ] },
+        { "mesh": 0, "skin": 0 } ])";
+    for (int animatedNode : { -1, 1, 2 }) {
+        SCOPED_TRACE("animated node " + std::to_string(animatedNode));
+        testSkinnedPoints(
+          nodes, R"([ { "joints": [ 2, 3 ], "inverseBindMatrices": 3 } ])", animatedNode);
+    }
+}
+
+// A node between two joints that is no joint, and nodes with a scale or a matrix
+TEST(GlTFSanityTests, SkinWithNodeBetweenJoints)
+{
+    const std::string nodes = R"([
+        { "children": [ 1, 4 ] },
+        { "children": [ 2 ], "scale": [ 1, 2, 3 ], "translation": [ 1, 0, 0 ] },
+        { "children": [ 3 ], "rotation": [ 0.6, 0, 0, 0.8 ], "scale": [ 2, 1, 1 ] },
+        { "matrix": [ 0, 2, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 2, 0, 1 ] },
+        { "mesh": 0, "skin": 0 } ])";
+    for (int animatedNode : { -1, 1, 2 }) {
+        SCOPED_TRACE("animated node " + std::to_string(animatedNode));
+        testSkinnedPoints(
+          nodes, R"([ { "joints": [ 1, 3 ], "inverseBindMatrices": 3 } ])", animatedNode);
+    }
+}
+
+// glTF ignores the transforms of the node with the skinned mesh and of the nodes above it
+TEST(GlTFSanityTests, SkinIgnoresTransformOfMeshNode)
+{
+    testSkinnedPoints(R"([
+        { "children": [ 1, 3 ] },
+        { "children": [ 2 ], "translation": [ 1, 0, 0 ] },
+        { "translation": [ 0, 1, 0 ] },
+        { "children": [ 4 ], "translation": [ 5, 0, 0 ] },
+        { "mesh": 0, "skin": 0, "rotation": [ 0.6, 0, 0, 0.8 ], "translation": [ 0, 7, 0 ] } ])",
+                      R"([ { "joints": [ 1, 2 ], "inverseBindMatrices": 3 } ])",
+                      -1);
+}
+
+// Without inverse bind matrices, they are the identity
+TEST(GlTFSanityTests, SkinWithoutInverseBindMatrices)
+{
+    testSkinnedPoints(R"([
+        { "children": [ 1, 3 ] },
+        { "children": [ 2 ], "translation": [ 1, 0, 0 ] },
+        { "rotation": [ 0, 0, 0.8, 0.6 ], "translation": [ 0, 1, 0 ] },
+        { "mesh": 0, "skin": 0 } ])",
+                      R"([ { "joints": [ 1, 2 ] } ])",
+                      -1);
+}
+
+// A skin can have more inverse bind matrices than joints
+TEST(GlTFSanityTests, SkinWithMoreInverseBindMatricesThanJoints)
+{
+    testSkinnedPoints(R"([
+        { "children": [ 1, 3 ] },
+        { "children": [ 2 ], "translation": [ 1, 0, 0 ] },
+        { "translation": [ 0, 1, 0 ] },
+        { "mesh": 0, "skin": 0 } ])",
+                      R"([ { "joints": [ 1, 2 ], "inverseBindMatrices": 6 } ])",
+                      -1);
+}
+
+// Two skins share joints and a mesh. The second one lists a child before its parent.
+TEST(GlTFSanityTests, SkinsWithSharedJoints)
+{
+    const std::string nodes = R"([
+        { "children": [ 1, 4, 5 ], "rotation": [ 0.6, 0, 0, 0.8 ] },
+        { "children": [ 2 ], "translation": [ 1, 0, 0 ] },
+        { "children": [ 3 ], "translation": [ 0, 1, 0 ] },
+        { "rotation": [ 0, 0, 0.8, 0.6 ], "translation": [ 0, 2, 0 ] },
+        { "mesh": 0, "skin": 0 },
+        { "mesh": 0, "skin": 1 } ])";
+    for (int animatedNode : { -1, 2 }) {
+        SCOPED_TRACE("animated node " + std::to_string(animatedNode));
+        testSkinnedPoints(nodes,
+                          R"([ { "joints": [ 1, 2 ], "inverseBindMatrices": 3 },
+                               { "joints": [ 3, 2 ], "inverseBindMatrices": 3 } ])",
+                          animatedNode);
+    }
 }
 
 // offsetX spaces the triangles apart so all three stay visible instead of depth-culling
