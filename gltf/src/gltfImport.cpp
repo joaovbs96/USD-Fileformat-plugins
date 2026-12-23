@@ -22,6 +22,7 @@ governing permissions and limitations under the License.
 #include <fileformatutils/materials.h>
 #include <fileformatutils/neuralAssetsHelper.h>
 #include <fileformatutils/usdData.h>
+#include <pxr/base/gf/range3f.h>
 #include <pxr/base/gf/vec3f.h>
 #include <pxr/base/tf/pathUtils.h>
 #include <pxr/base/tf/stringUtils.h>
@@ -3109,6 +3110,21 @@ expandIndexedVertices(Mesh& mesh)
     mesh.indices.clear();
 }
 
+// glTF leaves the size of points and lines to the viewer, and USD falls back to a width of one
+// unit: sets the widths to a thousandth of the primitive's size.
+void
+setPointWidths(Mesh& mesh)
+{
+    GfRange3f bounds;
+    for (const GfVec3f& point : mesh.points) {
+        bounds.UnionWith(point);
+    }
+    const float size = bounds.IsEmpty() ? 0.0f : bounds.GetSize().GetLength();
+    if (size > 0.0f) {
+        mesh.pointWidths.assign(mesh.points.size(), size / 1000.0f);
+    }
+}
+
 // Reads the KHR_materials_variants mappings of a primitive: the material that each variant binds
 // in place of the primitive's material.
 void
@@ -3527,6 +3543,7 @@ importMeshes(ImportGltfContext& ctx)
             }
             if (mesh.asPoints || mesh.asCurves) {
                 expandIndexedVertices(mesh);
+                setPointWidths(mesh);
             }
             if (primitive.material >= 0) {
                 if (static_cast<int>(ctx.gltf->materials.size()) > primitive.material) {

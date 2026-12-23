@@ -741,6 +741,20 @@ _writePrimvars(SdfAbstractData* sdfData, const SdfPath& primPath, const Mesh& me
     }
 }
 
+void
+_writeWidths(SdfAbstractData* sdfData, const SdfPath& primPath, const Mesh& mesh)
+{
+    // Without widths, consumers use their default size
+    if (!mesh.pointWidths.empty()) {
+        SdfPath widthsAttrPath = createAttributeSpec(
+          sdfData, primPath, UsdGeomTokens->widths, SdfValueTypeNames->FloatArray);
+        setAttributeDefaultValue(
+          sdfData, widthsAttrPath, mesh.pointWidths, SdfValueTypeNames->FloatArray);
+        setAttributeMetadata(
+          sdfData, widthsAttrPath, UsdGeomTokens->interpolation, VtValue(UsdGeomTokens->vertex));
+    }
+}
+
 SdfPath
 _writePoints(SdfAbstractData* sdfData, const SdfPath& parentPath, const Mesh& mesh)
 {
@@ -758,13 +772,7 @@ _writePoints(SdfAbstractData* sdfData, const SdfPath& parentPath, const Mesh& me
     };
 
     createAttr(UsdGeomTokens->points, SdfValueTypeNames->Point3fArray, mesh.points);
-    // Without widths, consumers use their default point size
-    if (!mesh.pointWidths.empty()) {
-        SdfPath widthsAttrPath =
-          createAttr(UsdGeomTokens->widths, SdfValueTypeNames->FloatArray, mesh.pointWidths);
-        setAttributeMetadata(
-          sdfData, widthsAttrPath, UsdGeomTokens->interpolation, VtValue(UsdGeomTokens->vertex));
-    }
+    _writeWidths(sdfData, primPath, mesh);
 
     _writePrimvars(sdfData, primPath, mesh);
 
@@ -799,6 +807,7 @@ _writeLinearCurves(SdfAbstractData* sdfData, const SdfPath& parentPath, const Me
     createAttr(UsdGeomTokens->type, SdfValueTypeNames->Token, UsdGeomTokens->linear, true);
     createAttr(UsdGeomTokens->points, SdfValueTypeNames->Point3fArray, mesh.points);
     createAttr(UsdGeomTokens->curveVertexCounts, SdfValueTypeNames->IntArray, mesh.faces);
+    _writeWidths(sdfData, primPath, mesh);
 
     _writePrimvars(sdfData, primPath, mesh);
 
