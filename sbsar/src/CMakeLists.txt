@@ -179,7 +179,7 @@ set_property(TARGET ${PLUGIN_NAME} APPEND PROPERTY RESOURCE_FILES "schema.usda")
 if(USDSBSAR_ENABLE_INSTALL)
   set_property(TARGET ${PLUGIN_NAME}
       APPEND PROPERTY
-          INSTALL_RPATH "${plugin_install_rpath_root}/."
+          INSTALL_RPATH "${plugin_install_rpath_root}/." "${plugin_install_rpath_lib}"
   )
   # Install the plugInfo.json file for the specific plugin
   install(
