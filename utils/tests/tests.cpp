@@ -3299,6 +3299,36 @@ TEST(InputTranslatorTests, BakedMapsReadTheChannelOfTheInput)
     }
 }
 
+// The slope at the edge of a bump map takes the texel across the edge, unless the map clamps.
+TEST(InputTranslatorTests, BumpToNormalFollowsTheWrapModes)
+{
+    Image ramp;
+    ASSERT_TRUE(ramp.allocate(4, 1, 1));
+    for (int i = 0; i < 4; i++) {
+        ramp.pixels[i] = i / 4.0f;
+    }
+    std::vector<ImageAsset> images = { makeSourceImage(ramp, "ramp.png") };
+    InputTranslator translator(/*exportImages=*/true, images, "test");
+
+    Input bump;
+    bump.image = 0;
+    bump.channel = AdobeTokens->r;
+    for (const TfToken& wrap : { AdobeTokens->repeat, AdobeTokens->clamp }) {
+        SCOPED_TRACE(wrap);
+        bump.wrapS = wrap;
+        bump.wrapT = wrap;
+        Input normal;
+        ASSERT_TRUE(translator.translateNormals(bump, Input(), normal, 1.0f));
+        EXPECT_EQ(normal.wrapS, wrap);
+        EXPECT_EQ(normal.wrapT, wrap);
+        Image baked;
+        ASSERT_TRUE(baked.read(translator.getImages()[normal.image]));
+        // The ramp rises along x, so its normal leans to the left; it drops across the edge
+        EXPECT_EQ(baked.pixels[0] < 0.5f, wrap == AdobeTokens->clamp);
+        EXPECT_LT(baked.pixels[3], 0.45f);
+    }
+}
+
 // The maps baked from Phong and bump maps are placed by the UV transform of their sources.
 TEST(InputTranslatorTests, BakedMapsKeepTheUvTransform)
 {
