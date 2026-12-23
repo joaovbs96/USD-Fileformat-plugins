@@ -3299,7 +3299,8 @@ TEST(InputTranslatorTests, BakedMapsReadTheChannelOfTheInput)
     }
 }
 
-// The slope at the edge of a bump map takes the texel across the edge, unless the map clamps.
+// The slope at the edge of a bump map takes the texel across the edge. A map that clamps is flat
+// there, as its height stays the same beyond the edge.
 TEST(InputTranslatorTests, BumpToNormalFollowsTheWrapModes)
 {
     Image ramp;
@@ -3324,8 +3325,12 @@ TEST(InputTranslatorTests, BumpToNormalFollowsTheWrapModes)
         Image baked;
         ASSERT_TRUE(baked.read(translator.getImages()[normal.image]));
         // The ramp rises along x, so its normal leans to the left; it drops across the edge
-        EXPECT_EQ(baked.pixels[0] < 0.5f, wrap == AdobeTokens->clamp);
         EXPECT_LT(baked.pixels[3], 0.45f);
+        if (wrap == AdobeTokens->clamp) {
+            EXPECT_NEAR(baked.pixels[0], 0.5f, 1e-4f);
+        } else {
+            EXPECT_GT(baked.pixels[0], 0.55f);
+        }
     }
 }
 
