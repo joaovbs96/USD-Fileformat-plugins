@@ -244,6 +244,19 @@ importEmissive(const ObjMaterial& m,
     }
 }
 
+// Scales the slope of a normal map by -bm, as glTF does with the scale of a normal texture.
+// Returns the scale.
+float
+importNormalScale(const ObjMap& norm, Input& normal)
+{
+    const float scale = norm.defined ? norm.bumpMultiplier : 1.0f;
+    if (scale != 1.0f) {
+        normal.scale = GfVec4f(2.0f * scale, 2.0f * scale, 2.0f, 1.0f);
+        normal.bias = GfVec4f(-scale, -scale, -1.0f, 0.0f);
+    }
+    return scale;
+}
+
 // The illumination models 4, 6, 7 and 9 describe glass. Models 6 and 7 refract: the surface is
 // fully transmissive and the dissolve still cuts it out. Models 4 and 9 use the dissolve as the
 // transparency of the glass, so it becomes the transmission (1 - d) instead of an opacity. Tf is
@@ -406,6 +419,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 // The slope of a bump map is its height difference per texel times -bm
                 inputTranslator.translateNormals(
                   bump, normal, um.geometry_normal, m.bump.bumpMultiplier);
+                um.normalScale = importNormalScale(m.norm, um.geometry_normal);
                 importDisplacement(m, inputTranslator, um.displacement);
                 inputTranslator.translateDirect(opacity, um.geometry_opacity);
                 inputTranslator.translateDirect(ior, um.specular_ior);
@@ -506,6 +520,9 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
 
                 // The slope of a bump map is its height difference per texel times -bm
                 inputTranslator.translateNormals(bump, normal, um.normal, m.bump.bumpMultiplier);
+                if (float scale = importNormalScale(m.norm, um.normal); scale != 1.0f) {
+                    um.normalScale.value = scale;
+                }
                 importDisplacement(m, inputTranslator, um.displacement);
                 inputTranslator.translateDirect(opacity, um.opacity);
                 inputTranslator.translateDirect(ior, um.ior);
