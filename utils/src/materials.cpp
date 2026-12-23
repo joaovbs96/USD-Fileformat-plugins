@@ -112,6 +112,19 @@ applyTextureScale(Image& image, const Input& input, bool decodeSrgb)
     }
 }
 
+// Gives a baked texture the wrap modes of the first of its sources that has an image.
+void
+copyWrapModes(std::initializer_list<const Input*> sources, Input& out)
+{
+    for (const Input* source : sources) {
+        if (source->image >= 0) {
+            out.wrapS = source->wrapS.IsEmpty() ? AdobeTokens->repeat : source->wrapS;
+            out.wrapT = source->wrapT.IsEmpty() ? AdobeTokens->repeat : source->wrapT;
+            return;
+        }
+    }
+}
+
 // The channel that a scalar input reads from its image. A whole color stands for the first one.
 int
 scalarChannel(const Input& input)
@@ -318,7 +331,7 @@ phongRoughness(float shininess, const GfVec3f& specular, float shininessFactor)
 }
 
 bool
-bumpToNormal(const Image& bump, Image& normal, float multiplier)
+bumpToNormal(const Image& bump, Image& normal, float multiplier, bool clampS, bool clampT)
 {
     if (bump.pixels.empty())
         return false;
@@ -328,13 +341,17 @@ bumpToNormal(const Image& bump, Image& normal, float multiplier)
         return false;
     const float* bumpSrc = bump.pixels.data();
     float* normalDst = normal.pixels.data();
+    // The neighbor of an edge texel lies across the edge, or is the texel itself if the map clamps
+    auto neighbor = [](int i, int size, bool clamp) {
+        return clamp ? std::clamp(i, 0, size - 1) : (i + size) % size;
+    };
     for (int i = 0; i < h; i++) {
         for (int j = 0; j < w; j++) {
-            // Central differences; the baked map repeats, so its edges wrap
-            float left = bumpSrc[i * w + (j + w - 1) % w];
-            float right = bumpSrc[i * w + (j + 1) % w];
-            float above = bumpSrc[((i + h - 1) % h) * w + j];
-            float below = bumpSrc[((i + 1) % h) * w + j];
+            // Central differences
+            float left = bumpSrc[i * w + neighbor(j - 1, w, clampS)];
+            float right = bumpSrc[i * w + neighbor(j + 1, w, clampS)];
+            float above = bumpSrc[neighbor(i - 1, h, clampT) * w + j];
+            float below = bumpSrc[neighbor(i + 1, h, clampT) * w + j];
             GfVec3f n(multiplier * (left - right) / 2, multiplier * (below - above) / 2, 1.0f);
             n.Normalize();
             int idx = 3 * (i * w + j);
@@ -1853,27 +1870,22 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
         diffuseOut.image = diffuseTexture;
         diffuseOut.uvIndex = 0;
         diffuseOut.channel = AdobeTokens->rgb;
-        diffuseOut.wrapS = AdobeTokens->repeat;
-        diffuseOut.wrapT = AdobeTokens->repeat;
         diffuseOut.colorspace = AdobeTokens->sRGB;
 
         metallicOut.image = metallicTexture;
         metallicOut.uvIndex = 0;
         metallicOut.channel = AdobeTokens->r;
-        metallicOut.wrapS = AdobeTokens->repeat;
-        metallicOut.wrapT = AdobeTokens->repeat;
         metallicOut.colorspace = AdobeTokens->raw;
 
         roughnessOut.image = roughnessTexture;
         roughnessOut.uvIndex = 0;
         roughnessOut.channel = AdobeTokens->r;
-        roughnessOut.wrapS = AdobeTokens->repeat;
-        roughnessOut.wrapT = AdobeTokens->repeat;
         roughnessOut.colorspace = AdobeTokens->raw;
 
         // The baked maps are placed like their sources, if those share a transform
         bool sameTransform = true;
         for (Input* out : { &diffuseOut, &metallicOut, &roughnessOut }) {
+            copyWrapModes({ &diffuseIn, &specularIn, &glosinessIn }, *out);
             sameTransform =
               _resolveOutputUVTransform({ &diffuseIn, &specularIn, &glosinessIn }, *out);
         }
@@ -1946,6 +1958,11 @@ InputTranslator::translateNormals(const Input& bumpIn,
         if (const int channel = scalarChannel(bumpIn); channel != 0) {
             key += "-c" + std::to_string(channel);
         }
+        const bool clampS = bumpIn.wrapS == AdobeTokens->clamp;
+        const bool clampT = bumpIn.wrapT == AdobeTokens->clamp;
+        if (clampS || clampT) {
+            key += TfStringPrintf("-w%d%d", clampS, clampT);
+        }
         key += ".png";
         if (const auto& it = mCache.find(key); it != mCache.end()) {
             normalTexture = it->second;
@@ -1955,7 +1972,8 @@ InputTranslator::translateNormals(const Input& bumpIn,
                 const ImageAsset& bumpAsset = mImagesSrc[bumpIn.image];
                 Image bump;
                 GUARD(readScalarImage(bumpAsset, bumpIn, bump), "Invalid bump image");
-                GUARD(bumpToNormal(bump, normal, bumpScale), "Bump image is too large");
+                GUARD(bumpToNormal(bump, normal, bumpScale, clampS, clampT),
+                      "Bump image is too large");
             }
             normalTexture = mImagesDst.size();
             mImagesDst.push_back(ImageAsset());
@@ -1972,8 +1990,7 @@ InputTranslator::translateNormals(const Input& bumpIn,
         normalsOut.image = normalTexture;
         normalsOut.uvIndex = 0;
         normalsOut.channel = AdobeTokens->rgb;
-        normalsOut.wrapS = AdobeTokens->repeat;
-        normalsOut.wrapT = AdobeTokens->repeat;
+        copyWrapModes({ &bumpIn }, normalsOut);
         _resolveOutputUVTransform({ &bumpIn }, normalsOut);
     }
     normalsOut.colorspace = AdobeTokens->raw;

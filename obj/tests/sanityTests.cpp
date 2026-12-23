@@ -1176,6 +1176,46 @@ TEST(OBJSanityTests, MtlBlackDiffuse)
     EXPECT_TRUE(baseColor("unset").IsEmpty());
 }
 
+// The -clamp option sets the wrap modes of a map, and of the maps baked from it.
+TEST(OBJSanityTests, MtlClampSetsWrapModes)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeSolidPng(tmp.path / "map.png", 2, 2, GfVec4f(0.5f, 0.5f, 0.5f, 1.0f));
+    for (const auto& [name, clamped] :
+         { std::pair("repeated", false), std::pair("clamped", true) }) {
+        const std::string option = clamped ? "-clamp on " : "";
+        writeFile(tmp.path / (std::string(name) + ".mtl"),
+                  "newmtl m\nmap_Kd " + option + "map.png\nmap_Ns " + option + "map.png\nbump " +
+                    option + "map.png\n");
+        writeFile(tmp.path / (std::string(name) + ".obj"),
+                  std::string("mtllib ") + name +
+                    ".mtl\n"
+                    "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+                    "vt 0 0\nvt 1 0\nvt 0 1\n"
+                    "usemtl m\nf 1/1 2/2 3/3\n");
+        UsdStageRefPtr stage = openAssetStage((tmp.path / (std::string(name) + ".obj")).string());
+        ASSERT_TRUE(stage) << name;
+
+        UsdData imported;
+        ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+        std::vector<Input> maps;
+        for (const OpenPbrMaterial& m : imported.openPbrMaterials) {
+            maps = { m.base_color, m.specular_roughness, m.geometry_normal };
+        }
+        for (const Material& m : imported.materials) {
+            maps = { m.diffuseColor, m.roughness, m.normal };
+        }
+        ASSERT_EQ(maps.size(), 3u) << name;
+        for (const Input& map : maps) {
+            EXPECT_GE(map.image, 0) << name;
+            EXPECT_EQ(map.wrapS == AdobeTokens->clamp, clamped) << name;
+            EXPECT_EQ(map.wrapT == AdobeTokens->clamp, clamped) << name;
+        }
+    }
+}
+
 // The disp map becomes the displacement of the material, scaled and offset by -mm.
 TEST(OBJSanityTests, MtlDispIsDisplacement)
 {

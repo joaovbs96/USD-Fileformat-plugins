@@ -120,8 +120,8 @@ importMaterialProperty(const ObjMap& map,
         input.image = map.image;
         input.uvIndex = 0;
         input.channel = channel;
-        input.wrapS = AdobeTokens->repeat;
-        input.wrapT = AdobeTokens->repeat;
+        input.wrapS = map.clamp ? AdobeTokens->clamp : AdobeTokens->repeat;
+        input.wrapT = input.wrapS;
         // A single channel is data, which the auto color space would decode as sRGB
         if (channel != AdobeTokens->rgb) {
             input.colorspace = AdobeTokens->raw;
