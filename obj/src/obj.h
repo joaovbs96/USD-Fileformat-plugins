@@ -73,6 +73,7 @@ struct ObjMaterial
 {
     bool defined = false;
     bool mdlDefined = false;
+    int library = -1; // index of the mtl library that defined it
     std::string name;
     int illum = -1;
     PXR_NS::GfVec3f ka = PXR_NS::GfVec3f(-1);

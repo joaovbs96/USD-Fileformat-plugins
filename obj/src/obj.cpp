@@ -1570,7 +1570,13 @@ readObjMtl(Obj& obj,
             std::string materialName;
             nextSpacedText(p, end, materialName);
             m = getMaterial(obj, materialMap, materialName);
-            m->defined = true;
+            // The first library that defines a material has preference
+            if (m->defined && m->library != i) {
+                m = nullptr;
+            } else {
+                m->defined = true;
+                m->library = i;
+            }
             hasD = false;
         } else if (m && !m->mdlDefined) { // mdl material has preference
             // TODO replace switching with a map
