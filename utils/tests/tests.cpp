@@ -4595,11 +4595,11 @@ TEST(InputTranslatorTests, Phong2PBRAppliesFactors)
     glossMap.scale = GfVec4f(100.0f);
     glossValue.value = 30.0f;
 
-    auto bakedRoughness = [&](const Input& specular, const Input& gloss) {
+    auto bakedRoughness = [&](const Input& specular, const Input& gloss, float factor = 20.0f) {
         Input diffuse, metallic, roughness;
         Image baked;
-        EXPECT_TRUE(
-          translator.translatePhong2PBR(Input(), specular, gloss, diffuse, metallic, roughness));
+        EXPECT_TRUE(translator.translatePhong2PBR(
+          Input(), specular, gloss, diffuse, metallic, roughness, factor));
         EXPECT_TRUE(roughness.image >= 0 && baked.read(translator.getImages()[roughness.image]));
         return baked.pixels.empty() ? -1.0f : baked.pixels[0];
     };
@@ -4611,6 +4611,13 @@ TEST(InputTranslatorTests, Phong2PBRAppliesFactors)
     EXPECT_NEAR(bakedRoughness(specularMap, glossValue), expected(30.0f, 0.2f), tolerance);
     EXPECT_NEAR(bakedRoughness(specularValue, glossMap), expected(60.0f, 0.5f), tolerance);
     EXPECT_NEAR(bakedRoughness(specularMap, Input()), expected(0.5f, 0.2f), tolerance);
+
+    // A shininess map without a factor takes the default that the caller gives
+    glossMap.scale = GfVec4f(1.0f);
+    EXPECT_NEAR(bakedRoughness(specularValue, glossMap), expected(12.0f, 0.5f), tolerance);
+    EXPECT_NEAR(bakedRoughness(specularValue, glossMap, 1.0f), expected(0.6f, 0.5f), tolerance);
+    glossMap.scale = GfVec4f(100.0f);
+
     specularMap.colorspace = AdobeTokens->sRGB;
     EXPECT_NEAR(
       bakedRoughness(specularMap, glossMap), expected(60.0f, 0.5f * srgbToLinear(0.4f)), tolerance);

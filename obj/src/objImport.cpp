@@ -162,6 +162,9 @@ importMaterialPropertyWithZero(const ObjMap& map,
     return imported;
 }
 
+// The specification multiplies map_Ns by Ns, so the map holds the exponent itself without one
+constexpr float kDefaultShininess = 1.0f;
+
 // Derives a PBR roughness value from a Phong/Blinn specular color and shininess exponent, without
 // the metallic solve. Plain OBJ (.mtl) materials carry no reflectivity or metalness channel, so
 // they should stay dielectric (metalness 0); running the full phong-to-PBR metallic solve on them
@@ -182,8 +185,13 @@ shininessToRoughness(InputTranslator& inputTranslator,
     if (specular.image >= 0 || shininess.image >= 0) {
         Input unusedDiffuse;
         Input unusedMetallic;
-        inputTranslator.translatePhong2PBR(
-          Input(), specular, shininess, unusedDiffuse, unusedMetallic, roughness);
+        inputTranslator.translatePhong2PBR(Input(),
+                                           specular,
+                                           shininess,
+                                           unusedDiffuse,
+                                           unusedMetallic,
+                                           roughness,
+                                           kDefaultShininess);
         return;
     }
 
@@ -349,7 +357,8 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                                                            glosiness,
                                                            um.base_color,
                                                            um.base_metalness,
-                                                           um.specular_roughness);
+                                                           um.specular_roughness,
+                                                           kDefaultShininess);
                     } else {
                         // Derive roughness from the shininess so glossiness isn't lost to the
                         // schema default. Metalness is left at its default (0): plain OBJ
@@ -451,8 +460,13 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                     importMaterialPropertyWithZero(
                       m.mapNs, glosiness, importChannel(m.mapNs.channel), m.ns);
                     if (options.importPhong) {
-                        inputTranslator.translatePhong2PBR(
-                          diffuse, specular, glosiness, um.diffuseColor, um.metallic, um.roughness);
+                        inputTranslator.translatePhong2PBR(diffuse,
+                                                           specular,
+                                                           glosiness,
+                                                           um.diffuseColor,
+                                                           um.metallic,
+                                                           um.roughness,
+                                                           kDefaultShininess);
                     } else {
                         // Derive roughness from the shininess so glossiness isn't lost to the
                         // schema default. Metalness is left at its default (0): plain OBJ
