@@ -20,6 +20,7 @@ governing permissions and limitations under the License.
 #include <pxr/usd/usdGeom/scope.h>
 #include <pxr/usd/usdGeom/tokens.h>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 
@@ -195,7 +196,7 @@ shininessToRoughness(InputTranslator& inputTranslator,
                    : GfVec3f(0.5f);
     float ns = shininess.value.IsHolding<float>() ? shininess.value.UncheckedGet<float>() : 0.5f;
     float specularIntensity = 0.2125f * ks[0] + 0.7154f * ks[1] + 0.0721f * ks[2];
-    float value = std::sqrt(2.0f / (ns * specularIntensity + 2.0f));
+    float value = std::sqrt(2.0f / (std::max(0.0f, ns * specularIntensity) + 2.0f));
     if (value < mirrorThreshold) {
         value = 0.0f;
     }
