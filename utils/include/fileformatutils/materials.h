@@ -20,6 +20,7 @@ governing permissions and limitations under the License.
 #include "images.h"
 #include "usdData.h"
 
+#include <memory>
 #include <pxr/base/gf/matrix2d.h>
 
 namespace adobe::usd {
@@ -47,6 +48,10 @@ public:
                     const std::string& debugTag);
 
     ~InputTranslator();
+
+    /// Leaves the image data of converted phong and bump maps to ImageAsset::compute, so that only
+    /// the images that are used are computed, by the threads that use them.
+    void setDeferImages(bool deferImages) { mDeferImages = deferImages; }
 
     /// Generates an output value that is the same as the input value.
     bool translateDirect(const Input& in, Input& out, bool intermediate = false);
@@ -238,6 +243,7 @@ public:
 private:
     std::string mDebugTag;
     bool mExportImages;
+    bool mDeferImages = false;
     std::unordered_map<std::string, int> mCache;
     std::vector<ImageAsset> mImagesSrc;
     std::vector<Image> mDecodedImages;
@@ -245,6 +251,10 @@ private:
     std::vector<ImageAsset> mImagesDst;
 
     int addImage(ImageAsset&& image);
+
+    // A source image for a conversion, or null without one. A deferred conversion outlives the
+    // translator, so it gets a copy.
+    std::shared_ptr<const ImageAsset> getSource(int index) const;
 
     // Translate an input value directly to an output value. Helper function can be reused by
     // different translate functions regardless of which Input objects those take

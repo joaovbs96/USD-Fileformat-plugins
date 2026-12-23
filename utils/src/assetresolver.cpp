@@ -11,6 +11,7 @@ governing permissions and limitations under the License.
 */
 #include <fileformatutils/assetresolver.h>
 #include <fileformatutils/debugCodes.h>
+#include <pxr/base/work/withScopedParallelism.h>
 #include <pxr/usd/ar/asset.h>
 
 #include <algorithm>
@@ -19,32 +20,48 @@ governing permissions and limitations under the License.
 using namespace PXR_NS;
 namespace adobe::usd {
 
-// Simple ArAsset that works as a wrapper around a data vector.
+// Simple ArAsset that works as a wrapper around an image's data, which is computed by the first
+// access if the image was left to compute. That happens outside the lock of the cache, so that
+// different images of a package are computed in parallel.
 // USD documents an ArInMemoryAsset, but it exists nowhere in the code.
 // Ideally, when available, use that one instead of defining our own.
 class ImageArAsset : public ArAsset
 {
 public:
-    explicit ImageArAsset(const std::vector<uint8_t>&& data)
-      : _data(data) {};
-    const std::vector<uint8_t>& getData() const { return _data; }
-    virtual size_t GetSize() const override { return _data.size(); }
+    explicit ImageArAsset(ImageAsset&& image)
+      : _image(std::move(image)) {};
+    const std::vector<uint8_t>& getData() const
+    {
+        std::call_once(_computed, [this] {
+            if (_image.compute) {
+                // Isolated from other tasks, one of which could wait for this image. The GIL is
+                // kept, since a thread that holds it could wait as well.
+                WorkWithScopedParallelism([this] { _image.compute(_image); },
+                                          /*dropPythonGIL=*/false);
+                _image.compute = nullptr;
+            }
+        });
+        return _image.image;
+    }
+    virtual size_t GetSize() const override { return getData().size(); }
 
 private:
-    std::vector<uint8_t> _data;
+    mutable ImageAsset _image;
+    mutable std::once_flag _computed;
 
     virtual std::shared_ptr<const char> GetBuffer() const override
     {
-        return std::shared_ptr<const char>((const char*)_data.data(), [](const char*) {});
+        return std::shared_ptr<const char>((const char*)getData().data(), [](const char*) {});
     }
 
     virtual size_t Read(void* buffer, size_t count, size_t offset) const override
     {
-        if (offset >= _data.size()) {
+        const std::vector<uint8_t>& data = getData();
+        if (offset >= data.size()) {
             return 0;
         }
-        count = std::min(count, _data.size() - offset);
-        memcpy(buffer, _data.data() + offset, count);
+        count = std::min(count, data.size() - offset);
+        memcpy(buffer, data.data() + offset, count);
         return count;
     }
 
@@ -96,8 +113,8 @@ AssetCacheSingleton::populateCache(const std::string& resolvedPackagePath,
         assetMap.creationTime = std::chrono::steady_clock::now();
     }
     for (auto& imageAsset : images) {
-        assetMap.assets[imageAsset.uri] =
-          std::make_shared<ImageArAsset>(std::move(imageAsset.image));
+        const std::string uri = imageAsset.uri;
+        assetMap.assets[uri] = std::make_shared<ImageArAsset>(std::move(imageAsset));
     }
 }
 

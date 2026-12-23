@@ -1747,11 +1747,10 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
             metallicTexture = metIt->second;
             roughnessTexture = rouIt->second;
         } else {
-            Image albedo;
-            Image roughness;
-            Image metallic;
-
-            if (mExportImages) {
+            const auto diffuseSrc = getSource(diffuseIn.image);
+            const auto specularSrc = getSource(specularIn.image);
+            const auto glosinessSrc = getSource(glosinessIn.image);
+            const auto convert = [=](Image& albedo, Image& metallic, Image& roughness) {
                 Image diffuse;
                 Image specular;
                 Image shininess;
@@ -1760,12 +1759,12 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
                 // below substitutes a sensible default. A present but corrupt or over-sized
                 // source still fails read() and aborts, preserving the dimension/overflow
                 // guards.
-                if (diffuseIn.image != -1)
-                    GUARD(diffuse.read(mImagesSrc[diffuseIn.image], 3), "Invalid diffuse image");
-                if (specularIn.image != -1)
-                    GUARD(specular.read(mImagesSrc[specularIn.image], 3), "Invalid specular image");
-                if (glosinessIn.image != -1)
-                    GUARD(readScalarImage(mImagesSrc[glosinessIn.image], glosinessIn, shininess),
+                if (diffuseSrc)
+                    GUARD(diffuse.read(*diffuseSrc, 3), "Invalid diffuse image");
+                if (specularSrc)
+                    GUARD(specular.read(*specularSrc, 3), "Invalid specular image");
+                if (glosinessSrc)
+                    GUARD(readScalarImage(*glosinessSrc, glosinessIn, shininess),
                           "Invalid gloss image");
                 applyTextureScale(specular, specularIn, decodeSpecular);
                 applyTextureScale(shininess, glosinessIn, false);
@@ -1829,7 +1828,26 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
                 }
                 phongToPbr(
                   diffuse, specular, shininess, albedo, roughness, metallic, shininessFactor);
+                return true;
+            };
+            // The albedo, metallic and roughness images, in the order of convert's arguments
+            Image converted[3];
+            if (mExportImages && !mDeferImages &&
+                !convert(converted[0], converted[1], converted[2])) {
+                return false;
             }
+            // Without image export the pixels are only computed when the image is requested
+            const auto store = [&](ImageAsset& asset, int output) {
+                if (mDeferImages) {
+                    asset.compute = [convert, output](ImageAsset& image) {
+                        Image images[3];
+                        return convert(images[0], images[1], images[2]) &&
+                               images[output].write(image);
+                    };
+                } else if (mExportImages) {
+                    converted[output].write(asset);
+                }
+            };
 
             diffuseTexture = mImagesDst.size();
             mImagesDst.push_back(ImageAsset());
@@ -1837,10 +1855,7 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
             diff.uri = diffuseKey;
             diff.name = TfToken(diffuseKey);
             diff.format = ImageFormatPng;
-            // Without image export the pixels are only computed when the image is requested
-            if (mExportImages) {
-                albedo.write(diff);
-            }
+            store(diff, 0);
 
             metallicTexture = mImagesDst.size();
             mImagesDst.push_back(ImageAsset());
@@ -1848,10 +1863,7 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
             met.uri = metallicKey;
             met.name = TfToken(metallicKey);
             met.format = ImageFormatPng;
-            // Without image export the pixels are only computed when the image is requested
-            if (mExportImages) {
-                metallic.write(met);
-            }
+            store(met, 1);
 
             roughnessTexture = mImagesDst.size();
             mImagesDst.push_back(ImageAsset());
@@ -1859,10 +1871,7 @@ InputTranslator::translatePhong2PBR(const Input& diffuseIn,
             rou.uri = roughnessKey;
             rou.name = TfToken(roughnessKey);
             rou.format = ImageFormatPng;
-            // Without image export the pixels are only computed when the image is requested
-            if (mExportImages) {
-                roughness.write(rou);
-            }
+            store(rou, 2);
 
             mCache[diffuseKey] = diffuseTexture;
             mCache[metallicKey] = metallicTexture;
@@ -1969,13 +1978,17 @@ InputTranslator::translateNormals(const Input& bumpIn,
         if (const auto& it = mCache.find(key); it != mCache.end()) {
             normalTexture = it->second;
         } else {
-            Image normal;
-            if (mExportImages) {
-                const ImageAsset& bumpAsset = mImagesSrc[bumpIn.image];
+            const auto bumpSrc = getSource(bumpIn.image);
+            const auto convert = [=](Image& normal) {
                 Image bump;
-                GUARD(readScalarImage(bumpAsset, bumpIn, bump), "Invalid bump image");
+                GUARD(readScalarImage(*bumpSrc, bumpIn, bump), "Invalid bump image");
                 GUARD(bumpToNormal(bump, normal, bumpScale, clampS, clampT),
                       "Bump image is too large");
+                return true;
+            };
+            Image normal;
+            if (mExportImages && !mDeferImages && !convert(normal)) {
+                return false;
             }
             normalTexture = mImagesDst.size();
             mImagesDst.push_back(ImageAsset());
@@ -1985,7 +1998,12 @@ InputTranslator::translateNormals(const Input& bumpIn,
             norm.format = ImageFormatPng;
             // Without image export the pixels are only computed when the image is requested. 8 bits
             // cannot store a flat normal, nor the small slopes of most bump maps
-            if (mExportImages) {
+            if (mDeferImages) {
+                norm.compute = [convert](ImageAsset& image) {
+                    Image normal;
+                    return convert(normal) && normal.write(image, /*sixteenBit=*/true);
+                };
+            } else if (mExportImages) {
                 normal.write(norm, /*sixteenBit=*/true);
             }
         }
@@ -2447,6 +2465,17 @@ InputTranslator::getImageSourceName(int index) const
         TF_WARN("Image index doesn't exist: %d  returning empty string", index);
         return "";
     }
+}
+
+std::shared_ptr<const ImageAsset>
+InputTranslator::getSource(int index) const
+{
+    if (index < 0) {
+        return nullptr;
+    }
+    return mDeferImages
+             ? std::make_shared<const ImageAsset>(mImagesSrc[index])
+             : std::shared_ptr<const ImageAsset>(std::shared_ptr<void>(), &mImagesSrc[index]);
 }
 
 Input

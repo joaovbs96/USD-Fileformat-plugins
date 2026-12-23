@@ -3392,6 +3392,64 @@ TEST(InputTranslatorTests, NegativeShininessIsRough)
     }
 }
 
+// Deferred conversions leave the image data out and compute the same bytes later, also after the
+// translator is gone. Unreadable sources fail then, without data.
+TEST(InputTranslatorTests, DeferredConversionsMatchImmediateOnes)
+{
+    Image specularImg, glossImg, bumpImg;
+    specularImg.allocate(8, 4, 3);
+    glossImg.allocate(4, 4, 1);
+    bumpImg.allocate(4, 4, 1);
+    for (size_t i = 0; i < specularImg.pixels.size(); ++i)
+        specularImg.pixels[i] = static_cast<float>(i % 7) / 7.0f;
+    for (size_t i = 0; i < glossImg.pixels.size(); ++i) {
+        glossImg.pixels[i] = static_cast<float>(i % 5) / 5.0f;
+        bumpImg.pixels[i] = static_cast<float>(i % 3) / 3.0f;
+    }
+
+    std::vector<ImageAsset> results[2];
+    for (int deferred = 0; deferred < 2; ++deferred) {
+        std::vector<ImageAsset> images;
+        images.push_back(makeSourceImage(specularImg, "spec.png"));
+        images.push_back(makeSourceImage(glossImg, "gloss.png"));
+        images.push_back(makeSourceImage(bumpImg, "bump.png"));
+        images.push_back(ImageAsset{ "broken.png", "broken.png", ImageFormatPng, { 1, 2, 3 } });
+        InputTranslator translator(/*exportImages=*/true, images, "test");
+        translator.setDeferImages(deferred == 1);
+
+        Input specularIn, glossIn, bumpIn, brokenIn;
+        specularIn.image = 0;
+        glossIn.image = 1;
+        bumpIn.image = 2;
+        bumpIn.wrapS = AdobeTokens->clamp;
+        brokenIn.image = 3;
+        Input diffuseOut, metallicOut, roughnessOut, normalOut;
+        ASSERT_TRUE(translator.translatePhong2PBR(
+          Input(), specularIn, glossIn, diffuseOut, metallicOut, roughnessOut));
+        ASSERT_TRUE(translator.translateNormals(bumpIn, Input(), normalOut, 2.0f));
+        if (deferred == 1) {
+            ASSERT_TRUE(translator.translateNormals(brokenIn, Input(), normalOut, 2.0f));
+        }
+        results[deferred] = std::move(translator.getImages());
+    }
+
+    ASSERT_EQ(results[0].size(), 4u);
+    ASSERT_EQ(results[1].size(), 5u);
+    for (size_t i = 0; i < results[0].size(); ++i) {
+        ImageAsset& image = results[1][i];
+        EXPECT_EQ(image.uri, results[0][i].uri);
+        EXPECT_TRUE(image.image.empty());
+        ASSERT_TRUE(image.compute && image.compute(image));
+        EXPECT_FALSE(image.image.empty());
+        EXPECT_EQ(image.image, results[0][i].image);
+    }
+    TfErrorMark mark;
+    ASSERT_TRUE(results[1][4].compute);
+    EXPECT_FALSE(results[1][4].compute(results[1][4]));
+    EXPECT_TRUE(results[1][4].image.empty());
+    mark.Clear();
+}
+
 // Converts uniform specular and glossiness textures of the given sizes, without a diffuse texture,
 // and decodes the resulting roughness texture.
 static void

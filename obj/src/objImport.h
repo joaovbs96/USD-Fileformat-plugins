@@ -23,6 +23,7 @@ struct ImportObjOptions
     bool importPhong;
     PXR_NS::TfToken groupOptions; // "separateGroupsAsMeshes (default)" , "separateGroupsAsSubsets",
                                   // "combineGroups"
+    bool deferImages = false;     // Leaves converted images to ImageAsset::compute
 };
 
 /// \ingroup usdobj

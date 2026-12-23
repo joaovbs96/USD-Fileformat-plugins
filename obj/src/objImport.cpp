@@ -327,6 +327,7 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
     }
     if (options.importMaterials) {
         InputTranslator inputTranslator(options.importImages, obj.images, DEBUG_TAG);
+        inputTranslator.setDeferImages(options.importImages && options.deferImages);
         if (isNativeOpenPbrProcessingEnabled()) {
 
             usd.openPbrMaterials.resize(obj.materials.size());
