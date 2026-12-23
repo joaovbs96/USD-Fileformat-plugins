@@ -455,7 +455,7 @@ readGltfFromMemory(tinygltf::Model& gltf,
         TF_DEBUG_MSG(FILE_FORMAT_GLTF, "Error: %s\n", err.c_str());
     }
     if (!result) {
-        TF_DEBUG_MSG(FILE_FORMAT_GLTF, "Failed to read glTF\n");
+        TF_WARN("Failed to parse glTF: %s", TfStringTrimRight(err).c_str());
         return false;
     }
 

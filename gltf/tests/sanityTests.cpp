@@ -4392,6 +4392,25 @@ TEST(GlTFSanityTests, RejectTinyGlbBuffers)
     fs::remove_all(workDir, ec);
 }
 
+// The warning about a file that cannot be parsed says why.
+TEST(GlTFSanityTests, ParserErrorIsReported)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeFile(tmp.path / "missing.gltf", R"({
+        "asset": { "version": "2.0" },
+        "buffers": [ { "uri": "missing.bin", "byteLength": 36 } ]
+    })");
+    UsdDiagnosticDelegate diagnostics;
+    EXPECT_FALSE(openAssetStage((tmp.path / "missing.gltf").string()));
+
+    bool named = false;
+    for (const std::string& warning : diagnostics.GetWarnings()) {
+        named |= warning.find("missing.bin") != std::string::npos;
+    }
+    EXPECT_TRUE(named);
+}
+
 // A GLB whose buffers[].byteLength is not a parseable number must fail cleanly rather than
 // letting std::stoul throw out of the (handler-free) read path and call std::terminate.
 TEST(GlTFSanityTests, RejectMalformedByteLength)
