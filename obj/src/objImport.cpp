@@ -404,8 +404,10 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 }
 
                 // mapOpacity is a mdl driven map and is a gray scale texture, it can always be read
-                // via the red channel
-                if (!importMaterialProperty(m.mapOpacity, opacity, AdobeTokens->r, m.d, 1.0f)) {
+                // via the red channel. d multiplies either map, so it does not replace map_d.
+                if (m.mapOpacity.defined) {
+                    importMaterialProperty(m.mapOpacity, opacity, AdobeTokens->r, m.d, 1.0f);
+                } else {
                     importMaterialProperty(m.mapD, opacity, importMapDChannel(m.mapD), m.d, 1.0f);
                 }
 
@@ -506,8 +508,10 @@ importObj(const ImportObjOptions& options, Obj& obj, UsdData& usd)
                 importEmissive(m, inputTranslator, diffuse, um.emissiveColor);
 
                 // mapOpacity is a mdl driven map and is a gray scale texture, it can always be read
-                // via the red channel
-                if (!importMaterialProperty(m.mapOpacity, opacity, AdobeTokens->r, m.d, 1.0f)) {
+                // via the red channel. d multiplies either map, so it does not replace map_d.
+                if (m.mapOpacity.defined) {
+                    importMaterialProperty(m.mapOpacity, opacity, AdobeTokens->r, m.d, 1.0f);
+                } else {
                     importMaterialProperty(m.mapD, opacity, importMapDChannel(m.mapD), m.d, 1.0f);
                 }
 
