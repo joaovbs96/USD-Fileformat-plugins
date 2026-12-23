@@ -138,7 +138,8 @@ isFeatureEnabled(PXR_NS::TfEnvSetting<T>& setting)
 ///
 /// Each USD_FILEFORMATS_WRITE_* env setting is read directly and the four flags
 /// are independent. A once-per-process TF_WARN is emitted for each deprecated
-/// setting that resolves to true.
+/// setting that resolves to true; for UsdPreviewSurface, which is on by default,
+/// only when its environment variable is set.
 USDFFUTILS_API void
 applyMaterialModelDefaults(bool& writeUsdPreviewSurface, bool& writeASM, bool& writeOpenPBR);
 
