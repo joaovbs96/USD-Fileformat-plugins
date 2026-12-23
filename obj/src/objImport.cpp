@@ -121,6 +121,10 @@ importMaterialProperty(const ObjMap& map,
         input.channel = channel;
         input.wrapS = AdobeTokens->repeat;
         input.wrapT = AdobeTokens->repeat;
+        // A single channel is data, which the auto color space would decode as sRGB
+        if (channel != AdobeTokens->rgb) {
+            input.colorspace = AdobeTokens->raw;
+        }
         if (value != T(-1) && value != defaultValue) { // different than the default value
             input.scale = makeVec4f(value);
         }
