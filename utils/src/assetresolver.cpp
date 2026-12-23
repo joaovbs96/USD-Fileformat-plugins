@@ -27,25 +27,26 @@ class ImageArAsset : public ArAsset
 {
 public:
     explicit ImageArAsset(const std::vector<uint8_t>&& data)
-      : _data(data) {};
-    const std::vector<uint8_t>& getData() const { return _data; }
-    virtual size_t GetSize() const override { return _data.size(); }
+      : _data(std::make_shared<const std::vector<uint8_t>>(data)) {};
+    const std::vector<uint8_t>& getData() const { return *_data; }
+    virtual size_t GetSize() const override { return _data->size(); }
 
 private:
-    std::vector<uint8_t> _data;
+    // Shared with the buffers, which have to outlive the asset
+    std::shared_ptr<const std::vector<uint8_t>> _data;
 
     virtual std::shared_ptr<const char> GetBuffer() const override
     {
-        return std::shared_ptr<const char>((const char*)_data.data(), [](const char*) {});
+        return std::shared_ptr<const char>(_data, (const char*)_data->data());
     }
 
     virtual size_t Read(void* buffer, size_t count, size_t offset) const override
     {
-        if (offset >= _data.size()) {
+        if (offset >= _data->size()) {
             return 0;
         }
-        count = std::min(count, _data.size() - offset);
-        memcpy(buffer, _data.data() + offset, count);
+        count = std::min(count, _data->size() - offset);
+        memcpy(buffer, _data->data() + offset, count);
         return count;
     }
 

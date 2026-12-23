@@ -35,6 +35,7 @@ governing permissions and limitations under the License.
 #include <pxr/base/vt/dictionary.h>
 #include <pxr/base/work/dispatcher.h>
 #include <pxr/base/work/threadLimits.h>
+#include <pxr/usd/ar/asset.h>
 #include <pxr/usd/sdf/abstractData.h>
 #include <pxr/usd/sdf/attributeSpec.h>
 #include <pxr/usd/sdf/data.h>
@@ -51,6 +52,7 @@ governing permissions and limitations under the License.
 #include <pxr/usd/usdShade/shader.h>
 #include <pxr/usd/usdShade/utils.h>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <filesystem>
@@ -4789,4 +4791,15 @@ TEST(ResolverTests, ReadingAPackageTakesNoOtherWork)
     EXPECT_TRUE(resolver.OpenAsset("read.package", "map.png"));
     otherWork.Wait();
     EXPECT_EQ(otherTasksTaken, 0);
+}
+
+TEST(ResolverTests, BufferOutlivesTheCachedAsset)
+{
+    // Large enough that freed memory leaves the process
+    const size_t size = 4 << 20;
+    TestResolver resolver(nullptr, size);
+    std::shared_ptr<const char> buffer =
+      resolver.OpenAsset("buffer.package", "map.png")->GetBuffer();
+    Resolver::clearCache("buffer.package");
+    EXPECT_TRUE(std::all_of(buffer.get(), buffer.get() + size, [](char c) { return c == 1; }));
 }
