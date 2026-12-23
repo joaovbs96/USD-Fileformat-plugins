@@ -4062,12 +4062,13 @@ importSkeletonAnimations(ImportGltfContext& ctx)
     if (ctx.gltf->skins.size() <= 0)
         return;
 
-    // Compute the set of all nodes that are animated
+    // Compute the set of all skeleteon nodes that are animated
     std::unordered_set<int> animatedNodeSet;
     for (size_t animationTrackIndex = 0; animationTrackIndex < ctx.usd->animationTracks.size();
          animationTrackIndex++) {
         const tinygltf::Animation& animation = ctx.gltf->animations[animationTrackIndex];
 
+        // Select those animated nodes that correspond to skeleton nodes
         for (const tinygltf::AnimationChannel& channel : animation.channels) {
             auto nodeIt = ctx.nodeMap.find(channel.target_node);
             if (nodeIt == ctx.nodeMap.end()) {
@@ -4079,6 +4080,21 @@ importSkeletonAnimations(ImportGltfContext& ctx)
                 TF_WARN("USD node index %d out of bounds (length %zu)",
                         nodeIt->second,
                         ctx.usd->nodes.size());
+                continue;
+            }
+            if (!ctx.usd->nodes[nodeIt->second].isJoint) {
+                if (channel.target_node < 0 ||
+                    static_cast<size_t>(channel.target_node) >= ctx.gltf->nodes.size()) {
+                    TF_WARN("Node index %d out of bounds (length %zu)",
+                            channel.target_node,
+                            ctx.gltf->nodes.size());
+                } else {
+                    const tinygltf::Node& node = ctx.gltf->nodes[channel.target_node];
+                    TF_DEBUG_MSG(FILE_FORMAT_GLTF,
+                                 "Found non skeleton node %d %s\n",
+                                 channel.target_node,
+                                 node.name.c_str());
+                }
                 continue;
             }
             animatedNodeSet.insert(channel.target_node);
