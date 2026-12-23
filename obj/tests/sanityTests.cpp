@@ -26,10 +26,12 @@ governing permissions and limitations under the License.
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usd/stage.h>
+#include <pxr/usd/usdGeom/mesh.h>
 #include <pxr/usd/usdShade/material.h>
 #include <pxr/usd/usdShade/shader.h>
 #include <set>
 #include <sstream>
+#include <tuple>
 
 PXR_NAMESPACE_USING_DIRECTIVE
 
@@ -37,6 +39,42 @@ TEST(OBJSanityTests, LoadCube)
 {
     UsdStageRefPtr stage = openAssetStage(assetDir + "SanityCube.obj");
     ASSERT_TRUE(stage);
+}
+
+// Tabs separate values as spaces do, lines can be indented, and vt can have a single value.
+TEST(OBJSanityTests, TabsIndentsAndSingleTexCoord)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeFile(tmp.path / "spaces.obj",
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "vt 0.5 0\nvt 1 0\nvt 0 1\n"
+              "vn 0 0 1\n"
+              "f 1/1/1 2/2/1 3/3/1\n");
+    writeFile(tmp.path / "tabs.obj",
+              "v\t0\t0\t0\n\tv 1 0\t0\n  v 0 1 0\t\n"
+              "vt\t0.5\nvt 1\t0\n vt 0 1\n"
+              "vn\t0\t0\t1\n"
+              " f\t1/1/1\t2/2/1 \t3/3/1\n");
+    auto readMesh = [&](const char* name) {
+        VtVec3fArray points;
+        VtVec2fArray uvs;
+        VtIntArray indices;
+        if (UsdStageRefPtr stage = openAssetStage((tmp.path / name).string())) {
+            for (const UsdPrim& prim : stage->Traverse()) {
+                if (prim.IsA<UsdGeomMesh>()) {
+                    prim.GetAttribute(TfToken("points")).Get(&points);
+                    prim.GetAttribute(TfToken("primvars:st")).Get(&uvs);
+                    prim.GetAttribute(TfToken("faceVertexIndices")).Get(&indices);
+                }
+            }
+        }
+        return std::make_tuple(points, uvs, indices);
+    };
+    const auto expected = readMesh("spaces.obj");
+    EXPECT_EQ(std::get<0>(expected).size(), 3u);
+    EXPECT_EQ(std::get<1>(expected).size(), 3u);
+    EXPECT_TRUE(readMesh("tabs.obj") == expected);
 }
 
 // A missing texture is ignored, so the material keeps its factor.
