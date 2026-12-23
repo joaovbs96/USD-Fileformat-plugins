@@ -1001,6 +1001,50 @@ TEST(OBJSanityTests, MtlMapDReadsAlphaWhenPresent)
     EXPECT_EQ(opacityChannel("noalpha"), AdobeTokens->r);
 }
 
+// d and Tr multiply map_d, also when they are 1 and 0. Exporters write them next to each map.
+TEST(OBJSanityTests, MtlMapDIsScaledByDissolve)
+{
+    using namespace adobe::usd;
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    writeSolidPng(tmp.path / "mask.png", 2, 2, GfVec4f(0.5f));
+    writeFile(tmp.path / "mask.mtl",
+              "newmtl d1\nd 1.0\nmap_d mask.png\n"
+              "newmtl tr0\nmap_d mask.png\nTr 0.0\n"
+              "newmtl d05\nd 0.5\nmap_d mask.png\n");
+    writeFile(tmp.path / "mask.obj",
+              "mtllib mask.mtl\n"
+              "v 0 0 0\nv 1 0 0\nv 0 1 0\n"
+              "vt 0 0\nvt 1 0\nvt 0 1\n"
+              "usemtl d1\nf 1/1 2/2 3/3\n"
+              "usemtl tr0\nf 1/1 2/2 3/3\n"
+              "usemtl d05\nf 1/1 2/2 3/3\n");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "mask.obj").string());
+    ASSERT_TRUE(stage);
+
+    UsdData imported;
+    ASSERT_TRUE(readLayer(ReadLayerOptions{}, *stage->GetRootLayer(), imported, "import"));
+    auto expectOpacityMap = [&](const std::string& name, float scale) {
+        SCOPED_TRACE(name);
+        Input opacity;
+        for (const OpenPbrMaterial& m : imported.openPbrMaterials) {
+            if (m.name == name) {
+                opacity = m.geometry_opacity;
+            }
+        }
+        for (const Material& m : imported.materials) {
+            if (m.name == name) {
+                opacity = m.opacity;
+            }
+        }
+        EXPECT_GE(opacity.image, 0);
+        EXPECT_FLOAT_EQ(opacity.scale[3], scale);
+    };
+    expectOpacityMap("d1", 1.0f);
+    expectOpacityMap("tr0", 1.0f);
+    expectOpacityMap("d05", 0.5f);
+}
+
 // Maps of single values hold data, so their UsdPreviewSurface readers must not decode sRGB.
 TEST(OBJSanityTests, MtlScalarMapsAreRaw)
 {
