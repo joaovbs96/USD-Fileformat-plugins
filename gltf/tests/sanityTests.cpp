@@ -4162,6 +4162,47 @@ TEST(GlTFSecurityTests, PrimitivesWithUnreadableAccessorsAreSkipped)
     EXPECT_EQ(meshesWithPoints, 1);
 }
 
+// Interleaved vertices may end with their last attribute, without padding up to the stride. One
+// vertex more than that does not fit.
+TEST(GlTFSanityTests, InterleavedVerticesWithoutTrailingPadding)
+{
+    ScopedTempDir tmp;
+    ASSERT_FALSE(tmp.path.empty());
+    // Stride 16: a VEC3 position and 4 unused bytes, which the last vertex leaves out
+    const float vertices[] = { 0, 0, 0, 9, 1, 0, 0, 9, 0, 1, 0 };
+    writeFile(tmp.path / "interleaved.bin",
+              std::string(reinterpret_cast<const char*>(vertices), sizeof(vertices)));
+    writeFile(tmp.path / "interleaved.gltf", R"({
+        "asset": { "version": "2.0" },
+        "buffers": [ { "uri": "interleaved.bin", "byteLength": 44 } ],
+        "bufferViews": [ { "buffer": 0, "byteLength": 44, "byteStride": 16 } ],
+        "accessors": [
+            { "bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+              "min": [ 0, 0, 0 ], "max": [ 1, 1, 0 ] },
+            { "bufferView": 0, "componentType": 5126, "count": 4, "type": "VEC3",
+              "min": [ 0, 0, 0 ], "max": [ 1, 1, 0 ] }
+        ],
+        "meshes": [ { "primitives": [ { "attributes": { "POSITION": 0 } },
+                                      { "attributes": { "POSITION": 1 } } ] } ],
+        "nodes": [ { "mesh": 0 } ],
+        "scenes": [ { "nodes": [ 0 ] } ],
+        "scene": 0
+    })");
+    UsdStageRefPtr stage = openAssetStage((tmp.path / "interleaved.gltf").string());
+    ASSERT_TRUE(stage);
+
+    std::vector<VtVec3fArray> meshPoints;
+    for (const UsdPrim& prim : stage->Traverse()) {
+        if (prim.IsA<UsdGeomMesh>()) {
+            UsdGeomMesh(prim).GetPointsAttr().Get(&meshPoints.emplace_back());
+        }
+    }
+    ASSERT_EQ(meshPoints.size(), 2u);
+    EXPECT_EQ(meshPoints[0],
+              VtVec3fArray({ GfVec3f(0, 0, 0), GfVec3f(1, 0, 0), GfVec3f(0, 1, 0) }));
+    EXPECT_TRUE(meshPoints[1].empty());
+}
+
 // offsetX spaces the triangles apart so all three stay visible instead of depth-culling
 // each other when stacked at the same position.
 static void
