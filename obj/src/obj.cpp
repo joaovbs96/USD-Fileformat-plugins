@@ -1416,6 +1416,7 @@ readObjMtl(Obj& obj,
     static std::string type = "-type";
 
     int line = 1;
+    const std::string libraryPath = TfGetPathName(obj.libraries[i].filename);
     auto readMap = [&](const char*& p, const char* end, const std::string& mapName, ObjMap& map) {
         while (p < end && *p != '\n' && *p != '\r' && *p != '\0') {
             if (skipWhitespace(p, end))
@@ -1547,6 +1548,12 @@ readObjMtl(Obj& obj,
             } else {
                 nextSpacedText(p, end, map.filename);
                 std::replace(map.filename.begin(), map.filename.end(), '\\', '/');
+                // A map is looked for beside the material library, then beside the OBJ file
+                const std::string besideLibrary = libraryPath + map.filename;
+                if (!libraryPath.empty() && isSafeAssetRelativePath(besideLibrary) &&
+                    !ArGetResolver().Resolve(parentPath + besideLibrary).empty()) {
+                    map.filename = besideLibrary;
+                }
                 map.image = addImage(obj, map.filename, imageMap, parentPath, readImages);
                 map.defined = map.image != -1;
                 break;
